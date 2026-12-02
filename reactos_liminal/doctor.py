@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .isobuild import writers_on_path
+from .isotree import CABINET_WRITER_PIN, cabinet_writer_identity
 from .paths import REPO
 from .recipe import ISO_WRITER_PIN
 
@@ -81,6 +82,16 @@ def _iso_writer_lines() -> list[str]:
 	]
 
 
+def _cabinet_writer_lines() -> list[str]:
+	"""Whether the installed `gcab` is the one the lock pins. Another version makes a cabinet that works the same but whose bytes differ."""
+	found = cabinet_writer_identity()
+	if found == "none":
+		return []  # the tool line above already reports it
+	if found == CABINET_WRITER_PIN:
+		return [f"ok      cabinet writer {CABINET_WRITER_PIN} matches the lock's pin"]
+	return [f"differs cabinet writer {found}: the lock pins {CABINET_WRITER_PIN}; the cabinet works the same but its bytes differ"]
+
+
 def _rust_line() -> str:
 	"""Whether the toolchain `tools/afterfetch` pins is installed with `rust-src` (the build compiles `core` for a Pentium) and its own
 	`rust-lld`. Checked in that project's folder, where `rust-toolchain.toml` selects the version."""
@@ -141,6 +152,7 @@ def check() -> tuple[list[str], bool]:
 		except ImportError:
 			lines.append(f"absent  python {module}: {purpose} (optional)")
 	lines += _iso_writer_lines()
+	lines += _cabinet_writer_lines()
 	lines.append(_rust_line())
 	kvm = "/dev/kvm"
 	if os.access(kvm, os.W_OK):

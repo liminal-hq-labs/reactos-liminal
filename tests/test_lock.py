@@ -170,6 +170,11 @@ def test_the_committed_lock_matches_the_compact_recipe():
 
 def test_the_lock_pins_one_iso_writer(fake_iso_recipe):
 	recipe, _, _ = fake_iso_recipe
-	assert build_lock(recipe)["iso"] == {"writer": "genisoimage 1.1.11", "volume": "ReactOS", "epoch": 1756425600}
+	assert build_lock(recipe)["iso"] == {
+		"writer": "genisoimage 1.1.11",
+		"volume": "ReactOS",
+		"epoch": 1756425600,
+		"cabinet_writer": "gcab 1.6",
+	}
 	recipe.data["iso"]["writer"] = "mkisofs 3.02a09"
 	assert build_lock(recipe)["iso"]["writer"] == "mkisofs 3.02a09"
