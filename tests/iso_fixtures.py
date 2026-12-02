@@ -12,7 +12,9 @@ from reactos_liminal.isobuild import detect_writer
 FREELDR = (
 	"[FREELOADER]\r\nDefaultOS=LiveImg\r\nTimeOut=3\r\n\r\n[Display]\r\nTitleText=ReactOS Boot Media\r\nMinimalUI=Yes\r\n\r\n"
 	'[Operating Systems]\r\nSetup="ReactOS Setup (Text Mode)"\r\nLiveImg="ReactOS Live Environment (Graphics Mode)"\r\n'
-	'LiveImg_RamDisk="ReactOS Live Environment - RamDisk"\r\n'
+	'LiveImg_RamDisk="ReactOS Live Environment - RamDisk"\r\n==\r\n;; Development entries\r\n\r\n'
+	"[LiveImg]\r\nBootType=Windows2003\r\nSystemPath=\\reactos\r\nOptions=/FASTDETECT /MININT\r\n\r\n"
+	"[LiveImg_RamDisk]\r\nBootType=Windows2003\r\nSystemPath=ramdisk(0)\\reactos\r\nOptions=/FASTDETECT /MININT /RDPATH=\r\n"
 )
 TXTSETUP = (
 	"[HiveInfs.Install]\r\n; Called HiveInfs.Fresh\r\nAddReg = caroots.inf,AddReg\r\nAddReg = registry.inf,AddReg\r\n\r\n"
