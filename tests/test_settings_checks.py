@@ -97,6 +97,8 @@ def test_the_script_names_every_action_and_writes_done_last():
 class StubVm:
 	def __init__(self, tmp_path, report, takes_on_try=1):
 		self.serial_path = tmp_path / "serial.txt"
+		self.directory = tmp_path
+		self.exit_record = None
 		self.report = report
 		self.sent = 0
 		self.takes_on_try = takes_on_try
@@ -111,6 +113,12 @@ class StubVm:
 
 	def wait_exit(self, timeout):
 		return True
+
+	def fresh_run(self):
+		return self
+
+	def discard(self):
+		pass
 
 	def stop(self):
 		pass

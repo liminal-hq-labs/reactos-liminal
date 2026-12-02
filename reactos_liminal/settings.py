@@ -269,6 +269,7 @@ def apply_in_guest(vm: PrivateVm, spec: VmSpec, nonce: str, actions: list[str], 
 	copy do nothing. The serial report must then show every action with errorlevel 0, this build's nonce and a done line."""
 	fast = spec.accel == "kvm"
 	wait = boot_wait or (60 if fast else 400)
+	vm = vm.fresh_run()  # a run of its own, so two builds never share a monitor, a serial file or a pid
 	vm.start(spec)
 	try:
 		time.sleep(wait)
@@ -284,6 +285,9 @@ def apply_in_guest(vm: PrivateVm, spec: VmSpec, nonce: str, actions: list[str], 
 		raise SettingsError(str(error)) from error
 	finally:
 		vm.stop()
+	if vm.exit_record is not None and vm.exit_record.unexpected:
+		raise SettingsError(f"QEMU ended unexpectedly ({vm.exit_record.reason}, status {vm.exit_record.status}); see {vm.directory}")
 	report = vm.serial_path.read_text(errors="replace")
 	check_guest_report(report, nonce, actions)
 	log("settings", f"guest reported {len(actions)} actions, all with errorlevel 0")
+	vm.discard()

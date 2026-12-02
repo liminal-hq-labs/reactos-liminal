@@ -22,7 +22,7 @@ def test_the_command_is_private_and_headless(tmp_path):
 	vm = PrivateVm(tmp_path / "vm")
 	command = vm.command(VmSpec(disk=Path("d.img"), cdrom=Path("c.iso"), boot_order="d", memory_mb=256, accel="tcg,thread=multi"))
 	joined = " ".join(command)
-	assert "-display none" in joined and "-nic none" in joined and "-daemonize" in command
+	assert "-display none" in joined and "-nic none" in joined and "-daemonize" not in command
 	assert f"unix:{tmp_path / 'vm' / 'mon.sock'},server,nowait" in joined
 	assert f"-pidfile {tmp_path / 'vm' / 'vm.pid'}" in joined
 	assert "-m 256" in joined and "-accel tcg,thread=multi" in joined

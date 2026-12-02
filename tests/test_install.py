@@ -102,7 +102,7 @@ def test_the_plan_names_every_stage_and_runs_nothing(fake_iso_recipe, tmp_path, 
 	assert not plan.cached
 	assert list(plan.commands) == ["text", "gui", "desktop"]
 	text_command = plan.commands["text"]
-	assert "-no-reboot" in text_command and "-daemonize" in text_command
+	assert "-no-reboot" in text_command and "-daemonize" not in text_command
 	assert "order=d" in text_command and "order=c" in plan.commands["gui"]
 	assert any(argument.startswith("unix:") and argument.endswith("mon.sock,server,nowait") for argument in text_command)
 	assert "-pidfile" in text_command
