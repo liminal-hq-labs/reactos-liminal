@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 import hashlib
 import os
+import struct
 import subprocess
 import sys
 import zipfile
@@ -65,8 +66,19 @@ sha256 = "{sha256_bytes(ISO_BYTES)}"
 	return load(recipe_path), archive, ISO_BYTES
 
 
+def write_mbr(path, start=PARTITION_OFFSET, length=None, kind=0x0C):
+	"""Write a one-partition MBR (the partition is `kind`, from `start` for `length` bytes, default to the end of the file)."""
+	if length is None:
+		length = os.path.getsize(path) - start
+	sector = bytearray(512)
+	sector[446:462] = struct.pack("<B3xB3xII", 0x80, kind, start // 512, length // 512)
+	sector[510:512] = b"\x55\xaa"
+	with open(path, "r+b") as disk:
+		disk.write(sector)
+
+
 def make_fat_image(path, megabytes=8):
-	"""A raw disk image with one small FAT partition at 1 MiB, made with mformat. Skips the test when mtools is missing."""
+	"""A raw disk image with an MBR and one small FAT32 partition at 1 MiB, made with mformat. Skips the test when mtools is missing."""
 	import shutil
 
 	if shutil.which("mformat") is None:
@@ -78,6 +90,7 @@ def make_fat_image(path, megabytes=8):
 	subprocess.run(
 		["mformat", "-i", spec, "-F", "-T", str(megabytes * 2048), "-h", "1", "-s", "1", "::"], check=True, capture_output=True, env=env
 	)
+	write_mbr(path)
 	return FatImage(path)
 
 

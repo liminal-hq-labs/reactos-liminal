@@ -94,6 +94,10 @@ Zeroes the free clusters of the image's FAT32 partition (deleted files leave the
 
 On the compact image: 512 parts, 468 all zero, 48 MB compressed, about 22 seconds. The full image has far fewer all-zero parts and compresses to more.
 
+### Checks before any write
+
+Zeroing and every mutating `FatImage` call (mcopy, mmd, mdel, mattrib and the rest) run `fatcheck` first (RL-80). It refuses, with a message that names the rule and nothing written: a missing or unreadable MBR (`unsupported image`), a partition that is not at the offset in use, runs past the file or overlaps another, a boot sector with out-of-range geometry, a FAT too small for its clusters, a root cluster or FSInfo free count outside the data area, a cluster chain that leaves it, FATs that disagree while mirroring is on, and an image that is locked or that a machine in its folder is running. Free clusters come from the active FAT. The image's size is checked unchanged afterwards. It cannot make a damaged volume safe; it only stops a tool from acting on one.
+
 ## Safe outputs
 
 `rl parts` and `rl image` never delete or replace anything until the new output is complete (RL-74).
