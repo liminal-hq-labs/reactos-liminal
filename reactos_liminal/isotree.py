@@ -265,6 +265,19 @@ def check_no_answers(tree: Path) -> None:
 		raise IsoBuildError("i386/unattend.inf does not set UnattendSetupEnabled = no: that is the install CD, not the published disc")
 	if any(line.strip().lower() == b"[guirunonce]" for line in text.splitlines()):
 		raise IsoBuildError("i386/unattend.inf has a [GuiRunOnce] section: that is the install CD, not the published disc")
+	live = tree / "reactos" / "unattend.inf"
+	if live.is_file():  # the live system's own answers file: its `[Unattend]` section stays stock so Setup is never started unattended
+		from . import isolive
+
+		live_text = live.read_bytes()
+		try:
+			live_unattend = section_bytes(live_text, b"[Unattend]")
+		except IsoBuildError:
+			live_unattend = b""
+		if hashlib.sha256(live_unattend).hexdigest() != isolive.LIVE_UNATTEND_SECTION_SHA256:
+			raise IsoBuildError("reactos/unattend.inf has an [Unattend] section that is not the stock one: it would start Setup unattended")
+		if any(line.strip().lower() == b"[guirunonce]" for line in live_text.splitlines()):
+			raise IsoBuildError("reactos/unattend.inf has a [GuiRunOnce] section: it would run commands at the first logon")
 	if any(line.strip() == b"DefaultOS=Setup" for line in (tree / FREELDR).read_bytes().splitlines()):
 		raise IsoBuildError("freeldr.ini makes Setup the default entry: that is the install CD, not the published disc")
 	check_tree_names(tree)
