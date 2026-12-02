@@ -85,6 +85,10 @@ The investigation behind this (`ReactOS ISO rebuild investigation.md`, kept with
 | the same with `-boot-info-table` | as given | hangs before the menu |
 | a rebuilt install CD with larger answers, a renamed menu entry and a second cabinet | as given | unattended install reached the desktop; the second cabinet's file replaced the stock one |
 
+## Verifying an install
+
+An install from the AGR ISO must give the same system as the disk image from `rl image` for the same recipe. `tests/test_iso_install_qemu.py` (marked `qemu`, never run in CI) drives it: it builds the unattended install CD with `rl iso --install-cd`, installs onto an empty disk in a private QEMU through text-mode Setup, GUI Setup and the first logon, waits for the `agsetup: done` serial marker and the restart, stops the machine through its own monitor, and runs `rl compare` on the `rl image` disk and the installed one with the payload manifest. It exits non-zero on any mismatch and leaves the JSON report. The test skips with a stated reason until `rl iso --install-cd` and the first-logon step exist. What `rl compare` checks, and what it lets differ, is in [pipeline.md](pipeline.md#comparing-two-images).
+
 ## Open risks
 
 - **New names in the boot path** must be short. The check refuses 32 characters or more in a searched folder.

@@ -1,0 +1,95 @@
+{
+	"schema": 1,
+	"entries": [
+		{
+			"applies": "path",
+			"pattern": "ReactOS/system32/config/*",
+			"reason": "The registry hives, their logs and backups are different bytes on every boot; the values that matter are compared through the hive reader"
+		},
+		{
+			"applies": "path",
+			"pattern": "Documents and Settings/*/ntuser.dat*",
+			"reason": "A user's hive and its logs change on every logon; compared through the hive reader"
+		},
+		{
+			"applies": "path",
+			"pattern": "Documents and Settings/*/ntuser.ini",
+			"reason": "Written by the profile loader at logon"
+		},
+		{
+			"applies": "path",
+			"pattern": "pagefile.sys",
+			"reason": "The paging file is made by the first boot and its size is not fixed"
+		},
+		{
+			"applies": "path",
+			"pattern": "ReactOS/Temp/*",
+			"reason": "Scratch files of Setup and of the programs it runs"
+		},
+		{
+			"applies": "path",
+			"pattern": "Documents and Settings/*/Local Settings/Temp/*",
+			"reason": "Scratch files of the first logon"
+		},
+		{
+			"applies": "path",
+			"pattern": "ReactOS/Prefetch/*",
+			"reason": "Written by the loader as programs run"
+		},
+		{
+			"applies": "path",
+			"pattern": "ReactOS/*.log",
+			"reason": "Setup and subsystem logs hold times and device names"
+		},
+		{
+			"applies": "path",
+			"pattern": "ReactOS/debug.log",
+			"reason": "The debug log of the boot that made it"
+		},
+		{
+			"applies": "path",
+			"pattern": "*agsetup*",
+			"reason": "Traces of the first-logon step (AGSETUP) exist only on a disc install"
+		},
+		{
+			"applies": "path",
+			"pattern": "Documents and Settings/*/Recent/*",
+			"reason": "Recently used lists change with every session"
+		},
+		{
+			"applies": "registry",
+			"pattern": "*\\MountedDevices*",
+			"reason": "Drive letter assignments come from the machine the disk was made on"
+		},
+		{
+			"applies": "registry",
+			"pattern": "HKLM\\SYSTEM\\*\\Enum\\*",
+			"reason": "The device tree is enumerated at first boot"
+		},
+		{
+			"applies": "registry",
+			"pattern": "HKLM\\SYSTEM\\*\\Control\\DeviceClasses\\*",
+			"reason": "Device interfaces are enumerated at first boot"
+		},
+		{
+			"applies": "registry",
+			"pattern": "HKLM\\SYSTEM\\*\\Control\\Class\\*",
+			"reason": "Class instance numbers follow the order devices were found"
+		},
+		{
+			"applies": "registry",
+			"pattern": "*\\InstallDate*",
+			"reason": "The time of the install"
+		},
+		{
+			"applies": "registry",
+			"pattern": "*\\ProfileList\\*",
+			"reason": "Profile entries carry the account's SID"
+		},
+		{
+			"applies": "registry",
+			"pattern": "*\\AGSETUP*",
+			"reason": "The first-logon step's markers"
+		}
+	]
+}

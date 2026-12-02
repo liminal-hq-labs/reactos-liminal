@@ -4,11 +4,15 @@
 # (c) Copyright 2026 Liminal HQ, Scott Morris
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 import struct
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 REG_SZ = 1
 REG_EXPAND_SZ = 2
+REG_BINARY = 3
+REG_DWORD = 4
 REG_MULTI_SZ = 7
+BIG_DATA_BLOCK = 0x3FD8  # the most data one block of a big value holds; a longer value is a `db` cell that lists its blocks
 HIVE_BINS_START = 0x1000  # offsets in a hive are relative to the first hive bin, after the 4 KiB base block
 INLINE_DATA = 0x80000000  # set in a value's data length when the data is held in the offset field itself
 
@@ -29,6 +33,31 @@ class RegistryValue:
 			return ""
 		decoded = self.data.decode("utf-16-le", errors="replace")
 		return decoded.split("\0", 1)[0]
+
+	def dword(self) -> int | None:
+		"""The number of a REG_DWORD; None for any other type or a value that is not four bytes."""
+		if self.kind != REG_DWORD or len(self.data) != 4:
+			return None
+		return struct.unpack("<I", self.data)[0]
+
+	def strings(self) -> list[str]:
+		"""Every string of a REG_MULTI_SZ, without the empty ones that end the list; the one string of REG_SZ and REG_EXPAND_SZ."""
+		if self.kind not in (REG_SZ, REG_EXPAND_SZ, REG_MULTI_SZ):
+			return []
+		decoded = self.data.decode("utf-16-le", errors="replace")
+		if self.kind == REG_MULTI_SZ:
+			return [part for part in decoded.split("\0") if part]
+		return [decoded.split("\0", 1)[0]]
+
+	def describe(self) -> str:
+		"""The value in the form a `.reg` file shows it, long binary data cut short."""
+		if self.kind in (REG_SZ, REG_EXPAND_SZ):
+			return f'"{self.text()}"'
+		if self.kind == REG_MULTI_SZ:
+			return "multi " + "; ".join(f'"{part}"' for part in self.strings())
+		if (number := self.dword()) is not None:
+			return f"dword:{number:08x}"
+		return f"hex({self.kind:x}):" + ",".join(f"{byte:02x}" for byte in self.data[:24]) + ("..." if len(self.data) > 24 else "")
 
 
 class Hive:
@@ -127,11 +156,31 @@ class Key:
 		length = length_field & ~INLINE_DATA
 		if length_field & INLINE_DATA:
 			data = struct.pack("<I", data_offset)[:length]
-		elif length > 0x3FD8:
-			data = b""  # big data (a block list) is not read: none of the values the audit looks at is that large
+		elif length > BIG_DATA_BLOCK:
+			data = self._big_data(data_offset, length)
 		else:
 			data = self.hive._cell(data_offset)[:length]
 		return RegistryValue(name, kind, data)
+
+	def _big_data(self, offset: int, length: int) -> bytes:
+		"""A value too large for one cell: a `db` cell names a list of blocks that hold it in order."""
+		cell = self.hive._cell(offset)
+		if cell[:2] != b"db":
+			raise HiveError(f"cell {offset:#x} is not a big data cell")
+		(count,) = struct.unpack_from("<H", cell, 2)
+		(list_offset,) = struct.unpack_from("<I", cell, 4)
+		blocks = self.hive._cell(list_offset)
+		data = b""
+		for index in range(count):
+			(block_offset,) = struct.unpack_from("<I", blocks, 4 * index)
+			data += self.hive._cell(block_offset)[: min(BIG_DATA_BLOCK, length - len(data))]
+		return data
+
+	def walk(self, prefix: str = "") -> Iterator[tuple[str, "Key"]]:
+		"""This key and every key below it, each with its path from here (this key's own is empty), depth first in stored order."""
+		yield prefix, self
+		for child in self.subkeys():
+			yield from child.walk(f"{prefix}\\{child.name}" if prefix else child.name)
 
 	def value(self, name: str) -> RegistryValue | None:
 		wanted = name.lower()

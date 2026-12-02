@@ -152,6 +152,23 @@ Zeroing and every mutating `FatImage` call (mcopy, mmd, mdel, mattrib and the re
 - **Recovery.** A file is replaced by one atomic rename. A folder is replaced by two, through `.NAME.rl-previous`; if a run dies between them, the next run puts the previous folder back (or removes the leftover when the new one arrived).
 - **On failure** the previous output is untouched, the staging folder is kept for diagnosis, and the message names it. Remove it with `rm -r` when done.
 
+## Comparing two images
+
+`rl compare IMG_A IMG_B [--manifest PAYLOAD.json] [--reg FILE ...] [--allow ALLOWFILE] [--report FILE]` checks that two disks are the same Afterglow system: A is the reference (the `rl image` disk), B the one that should match (a disk installed from the install CD, [iso.md](iso.md)). Both are only read, through mtools. It refuses an image that is missing, that a QEMU process or an `rl` run has open, or that rl did not make (RL-79.2). Exit 0 means they match, 1 that something differs, 2 that the comparison could not be made.
+
+**Must match:**
+
+- **Paths.** The set of files and folders, less the allow-list. A path on one disk only is reported as "only in a" or "only in b".
+- **Payload files.** The SHA-256 (and size) of each `files` entry of the payload manifest, on each disk against the manifest.
+- **Removals.** Each trimmed path in the manifest is absent from both disks, a folder with everything below it.
+- **Registry values.** Each value in the manifest's `registry` list and in each `--reg` file, read back from the hives of each disk (the same reader as the settings check). The value's type and data must be equal.
+- **Winlogon, theme and sounds.** `Shell` and `GinaDLL` of Winlogon; the `ThemeManager` keys; `AppEvents\Schemes`. These are compared between the two disks, every value below the key.
+- **`freeldr.ini`**, with line endings ignored.
+
+**May differ** is `reactos_liminal/compare_allow.json`, one reason per pattern: the hive files and their logs, the paging file, Temp, Prefetch, `MountedDevices`, `Enum` and device keys, install dates, profile SIDs and the first-logon traces (`AGSETUP`). `.lnk` contents are not compared (only that the file is there), and the boot sector is not read. `--allow FILE` adds entries (`{"entries": [{"applies": "path" or "registry", "pattern": "...", "reason": "..."}]}`); a pattern ignores case, `*` matches any text, and a bad entry is refused (RL-79.1).
+
+The text report gives the counts, what the allow-list suppressed and each mismatch with what was expected and what was found. `--report FILE` writes the same as JSON, sorted and without times, so two runs of the same images give the same bytes; the file is written through the safe-output rules above.
+
 ## `rl manifest`, `rl summary`, `rl hash`
 
 `rl manifest RECIPE DIST` writes `DIST/build-manifest.json`: every file under `DIST` with its size and SHA-256 (the parts folder summed as one entry, its own `manifest.json` listed), the pinned ISO and Afterglow hashes, the hash of the rendered answers file, the trim profile, the patchers, the part size, the stage timings (`--timing`), the v86 version, and any consumer facts (`--input NAME=SHA256`, `--extra NAME=VALUE`). The time is `$SOURCE_DATE_EPOCH` when set, so a manifest can be reproduced. `rl summary` turns it into a Markdown job summary, with the source and licence material publishing the image would need. `rl hash PATH --base DIR --out SHA256SUMS` writes `sha256sum`-format sums and `rl hash --check SHA256SUMS` checks them.

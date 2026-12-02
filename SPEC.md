@@ -63,7 +63,7 @@ A recipe chooses and parameterizes steps; it cannot add a new kind of write. The
 
 ## The `rl` command
 
-**Built:** `rl doctor`, `rl explain`, `rl fetch`, `rl install`, `rl image`, `rl trim`, `rl parts`, `rl manifest`, `rl summary`, `rl hash`, `rl verify`, `rl lock`, `rl pin`, `rl build`, `rl licences`, `rl iso`, `rl key` and `rl audit`. The rest is planned.
+**Built:** `rl doctor`, `rl explain`, `rl fetch`, `rl install`, `rl image`, `rl trim`, `rl parts`, `rl manifest`, `rl summary`, `rl hash`, `rl verify`, `rl lock`, `rl pin`, `rl build`, `rl licences`, `rl iso`, `rl key`, `rl audit` and `rl compare`. The rest is planned.
 
 ```text
 rl doctor                               # check that the tools the pipeline needs are installed
@@ -79,6 +79,7 @@ rl pin RECIPE [--afterglow REF] [--pre-merge NOTE] [--check]   # move the Afterg
 rl pin RECIPE --savers [REF] [--check]  # move the savers' commit (or re-measure it), and rewrite the source tar sum and each output's SHA-256
 rl build RECIPE NAME                    # build one [builds.NAME] and check each output against its pin (the .scr files, afterfetch.exe)
 rl trim RECIPE IMAGE [--profile NAME]   # trim a working copy of a disk with a profile
+rl compare IMG_A IMG_B [--manifest PAYLOAD.json] [--reg FILE] [--allow ALLOWFILE] [--report FILE]  # whether two images are the same Afterglow system: the paths, the payload files' SHA-256, the trimmed paths, the registry values, Winlogon, the theme, the sounds and freeldr.ini; reads only, exits 1 on any mismatch (RL-79)
 rl audit IMAGE [--recipe RECIPE [--afterglow-files DIR] [--no-settings]] [--out FILE] [--strict]  # every shortcut, registry launch point and screensaver of a built image, and whether its target is on the disk (with --recipe, the audit of a complete image: every hive, the active control set, the savers, devices and boot drivers, and every registry value the recipe's settings write)
 rl parts RECIPE IMAGE [--out DIR] [--chunk-size SIZE] [--overwrite] [--zero-in-place]   # zero free space on a copy, then zstd parts and manifest.json
 rl manifest RECIPE DIST [--timing STAGE=SECONDS]   # build-manifest.json for a folder of outputs

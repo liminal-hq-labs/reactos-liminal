@@ -5,7 +5,7 @@
 import struct
 
 import pytest
-from hive_fixture import REG_DWORD, build_hive, expand, key, sz
+from hive_fixture import REG_DWORD, binary, build_hive, dword, expand, key, multi, sz
 
 from reactos_liminal.hive import Hive, HiveError
 
@@ -51,3 +51,36 @@ def test_the_default_value_has_an_empty_name():
 def test_bytes_that_are_not_a_hive_are_refused(data):
 	with pytest.raises(HiveError):
 		Hive(data)
+
+
+def test_every_value_type_reads_back_typed():
+	tree = {
+		"K": key(
+			{
+				"Number": dword(0x1234),
+				"Bytes": binary(bytes(range(10))),
+				"List": multi("one", "two"),
+				"Path": expand("%SystemRoot%\\x"),
+				"Text": sz("hello"),
+			}
+		)
+	}
+	values = {value.name: value for value in Hive(build_hive(tree)).open_key("K").values()}
+	assert values["Number"].dword() == 0x1234 and values["Number"].describe() == "dword:00001234"
+	assert values["Bytes"].data == bytes(range(10)) and values["Bytes"].describe().startswith("hex(3):00,01")
+	assert values["List"].strings() == ["one", "two"] and values["List"].describe() == 'multi "one"; "two"'
+	assert values["Path"].strings() == ["%SystemRoot%\\x"] and values["Path"].describe() == '"%SystemRoot%\\x"'
+	assert values["Text"].dword() is None and values["Number"].strings() == []
+
+
+def test_a_value_too_large_for_one_cell_is_read_from_its_blocks():
+	payload = bytes(index % 251 for index in range(40000))
+	tree = {"K": key({"Big": binary(payload), "After": sz("still here")})}
+	key_read = Hive(build_hive(tree)).open_key("K")
+	assert key_read.value("Big").data == payload
+	assert key_read.value("After").text() == "still here"
+
+
+def test_walk_lists_every_key_below_with_its_path():
+	hive = Hive(build_hive(TREE))
+	assert [path for path, _ in hive.open_key("Microsoft").walk()] == ["", "Run", "App Paths", "App Paths\\calc.exe"]
