@@ -14,7 +14,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from .paths import DEFAULT_WORK
 from .recipe import MIN_CHUNK_SIZE
+from .safepaths import StagedOutput, UnsafePathError, copy_sparse, reject_golden_alias, validate_output
+from .zerofree import ZeroFreeResult, dig_holes, zero_free_clusters
 
 PART_SUFFIX = ".img.zst"
 
@@ -32,6 +35,8 @@ class PartsResult:
 	zero_parts: int
 	compressed_bytes: int
 	sha256: str
+	zero_free: ZeroFreeResult | None = None
+	holes: bool = False
 
 
 def part_name(start: int, chunk: int) -> str:
@@ -47,21 +52,59 @@ def zstd_compress(data: bytes, level: int) -> bytes:
 	return done.stdout
 
 
-def make_parts(image: Path, out_dir: Path, chunk: int, level: int = 19, workers: int = 4) -> PartsResult:
-	"""Write every part and `manifest.json` into `out_dir` (an existing directory of parts is replaced)."""
+def make_parts(
+	image: Path,
+	out_dir: Path,
+	chunk: int,
+	level: int = 19,
+	workers: int = 4,
+	*,
+	work: Path | None = None,
+	zero_free: bool = False,
+	zero_in_place: bool = False,
+	overwrite: bool = False,
+) -> PartsResult:
+	"""Write every part and `manifest.json` into `out_dir`.
+
+	Everything is checked before anything is written (the chunk size, the tools, the paths), the parts are built in a staging folder
+	beside `out_dir` and replace it only when all of them are written, so a failure keeps the previous parts. With `zero_free` the
+	free clusters are zeroed on a sparse copy of the image; `zero_in_place` zeroes the image itself, which changes the input."""
 	if chunk < MIN_CHUNK_SIZE or chunk & (chunk - 1):
 		raise PartsError(f"the chunk size must be a power of two of at least 64 KiB, not {chunk}")
 	if shutil.which("zstd") is None:
 		raise PartsError("zstd is not installed")
-	size = image.stat().st_size
-	shutil.rmtree(out_dir, ignore_errors=True)
-	out_dir.mkdir(parents=True)
+	if not image.is_file():
+		raise PartsError(f"no such image: {image}")
+	work = work or DEFAULT_WORK
+	try:
+		reject_golden_alias(image, work)
+		resolved_out = validate_output(out_dir, [image], work, "dir", overwrite)
+		with StagedOutput(resolved_out, "dir") as staged:
+			result = _build_parts(image, staged.path, chunk, level, workers, zero_free, zero_in_place)
+			staged.promote()
+	except UnsafePathError as error:
+		raise PartsError(str(error)) from error
+	return result
+
+
+def _build_parts(image: Path, stage: Path, chunk: int, level: int, workers: int, zero_free: bool, zero_in_place: bool) -> PartsResult:
+	source_image = image
+	zeroed = None
+	holes = False
+	scratch_copy = stage / ".zeroed.img"
+	if zero_free:
+		if not zero_in_place:
+			copy_sparse(image, scratch_copy)
+			source_image = scratch_copy
+		zeroed = zero_free_clusters(source_image)
+		holes = dig_holes(source_image)
+	size = source_image.stat().st_size
 	zero_compressed = zstd_compress(bytes(chunk), level)
 	digest = hashlib.sha256()
 	zero_parts = 0
 	compressed_bytes = 0
 	pending = []
-	with open(image, "rb") as source, ThreadPoolExecutor(max_workers=workers) as pool:
+	with open(source_image, "rb") as source, ThreadPoolExecutor(max_workers=workers) as pool:
 		for start in range(0, size, chunk):
 			data = source.read(chunk)
 			digest.update(data)
@@ -73,10 +116,11 @@ def make_parts(image: Path, out_dir: Path, chunk: int, level: int = 19, workers:
 			else:
 				pending.append((start, pool.submit(zstd_compress, data, level)))
 			while len(pending) > workers * 4:
-				compressed_bytes += _write_part(out_dir, chunk, *pending.pop(0))
+				compressed_bytes += _write_part(stage, chunk, *pending.pop(0))
 		for item in pending:
-			compressed_bytes += _write_part(out_dir, chunk, *item)
-	result = PartsResult(size, chunk, level, -(-size // chunk), zero_parts, compressed_bytes, digest.hexdigest())
+			compressed_bytes += _write_part(stage, chunk, *item)
+	scratch_copy.unlink(missing_ok=True)
+	result = PartsResult(size, chunk, level, -(-size // chunk), zero_parts, compressed_bytes, digest.hexdigest(), zeroed, holes)
 	manifest = {
 		"image": image.name,
 		"size": result.size,
@@ -87,7 +131,7 @@ def make_parts(image: Path, out_dir: Path, chunk: int, level: int = 19, workers:
 		"compressedBytes": result.compressed_bytes,
 		"sha256": result.sha256,
 	}
-	(out_dir / "manifest.json").write_text(json.dumps(manifest, indent=1))
+	(stage / "manifest.json").write_text(json.dumps(manifest, indent=1))
 	return result
 
 

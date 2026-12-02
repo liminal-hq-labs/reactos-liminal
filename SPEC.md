@@ -74,13 +74,13 @@ rl key RECIPE                           # the cache keys and paths of a recipe a
 rl iso RECIPE [--image FILE] [--out FILE]   # the remastered install ISO: the official ISO rebuilt with the Afterglow menu and the image's notices
 rl fetch RECIPE                         # download and check every pinned input, nothing else
 rl install RECIPE [--iso FILE] [--dry-run] [--force] [--in-place-iso]   # unattended install in a private QEMU; keeps the golden disk
-rl image RECIPE [--golden FILE] [--out FILE] [--dry-run] [--no-settings]   # patchers, trim, files, licences, settings
+rl image RECIPE [--golden FILE] [--out FILE] [--overwrite] [--dry-run] [--no-settings]   # patchers, trim, files, licences, settings
 rl pin RECIPE [--afterglow REF] [--pre-merge NOTE] [--check]   # move the Afterglow pin and refresh the hashes that follow from it
 rl pin RECIPE --savers [REF] [--check]  # move the savers' commit (or re-measure it), and rewrite the source tar sum and each output's SHA-256
 rl build RECIPE NAME                    # build one [builds.NAME] and check each output against its pin (the .scr files, afterfetch.exe)
 rl trim RECIPE IMAGE [--profile NAME]   # trim a working copy of a disk with a profile
 rl audit IMAGE [--recipe RECIPE] [--out FILE] [--strict]  # every shortcut, registry launch point and screensaver of a built image, and whether its target is on the disk (with --recipe, every .scr the recipe writes)
-rl parts RECIPE IMAGE [--out DIR] [--chunk-size SIZE]   # zero free space, then zstd parts and manifest.json
+rl parts RECIPE IMAGE [--out DIR] [--chunk-size SIZE] [--overwrite] [--zero-in-place]   # zero free space on a copy, then zstd parts and manifest.json
 rl manifest RECIPE DIST [--timing STAGE=SECONDS]   # build-manifest.json for a folder of outputs
 rl summary MANIFEST                     # the manifest as a Markdown job summary
 rl hash PATH... [--check SUMS]          # SHA-256 sums in sha256sum format, or a check
@@ -101,7 +101,7 @@ rl serve DIR                            # range-capable static server for a loca
 | Output | What |
 |---|---|
 | Golden disk | An unattended install from the official ISO: one FAT32 partition, 4 GiB sparse raw image (`rl install`, built). Kept in the work directory as `golden/<recipe>-<key>.img`, where the key is a hash of the ISO's hash, the rendered answers, the memory and disk size, how the install CD is made (the ISO writer's name and version) and the install code, so a disk is reused only while none of them changes |
-| Disk image | The golden disk patched, trimmed, configured and dressed (`rl image`, built); free space zeroed and holes punched (`rl parts`, built) |
+| Disk image | The golden disk patched, trimmed, configured and dressed (`rl image`, built); free space zeroed and holes punched on a copy (`rl parts`, built; the image itself only with `--zero-in-place`) |
 | v86 parts | `rl parts` (built): zstd parts of the disk named `START-END.img.zst`, each `outputs.parts.chunk_size` bytes (default 8 MiB; every chunk gets a file, all-zero ones included), with `manifest.json` (image size, chunk, counts, compressed bytes and the raw image's SHA-256) |
 | v86 state | A saved machine state, taken when the recipe's ready predicate holds (a serial marker or a pixel test) |
 | Remastered ISO | `rl iso` (built, not part of v0.1.0): the official ISO rebuilt from its file tree with ReactOS's own recipe (ISO 9660:1999 names, hybrid boot record, written by the writer `[iso]` pins, reproducible), the menu text "ReactOS (Afterglow)" and `LICENSES/`, `NOTICE.txt` and `CHANGES.txt` from the image, never the unattended answers ([docs/iso.md](docs/iso.md), RL-54); Setup art is planned. The finished remaster is the official ISO with an extra cabinet, edited `txtsetup.sif` and `unattend.inf`, themed Setup art and live environment, `LICENSES/`, `NOTICE.txt` and `CHANGES.txt`; `reactos.cab` byte-identical to upstream |
@@ -109,7 +109,7 @@ rl serve DIR                            # range-capable static server for a loca
 
 ## Image pipeline and trim profiles
 
-**Built.** `rl image` runs a fixed order for every recipe: copy the golden disk (sparse; it is only ever read), run the patchers, trim, write the recipe's files, the Afterglow style and pointer files and its shortcuts, then write the licence files, then apply the registry settings in a build VM. A recipe cannot reorder it.
+**Built.** `rl image` runs a fixed order for every recipe: copy the golden disk (sparse; it is only ever read) into a staging file beside the output, run the patchers, trim, write the recipe's files, the Afterglow style and pointer files and its shortcuts, then write the licence files, then apply the registry settings in a build VM, and only then replace the output with the staged image (RL-74). A recipe cannot reorder it.
 
 - **Patchers before the trim.** Each patcher takes a stock file from the golden disk, is checked against it, and yields a patched copy that is written to the image before the trim. The trim never removes a patched file or a licence file (`LICENSES/`, `NOTICE.txt`, `CHANGES.txt`, `Program Files/otvdm/LICENSE`): a profile entry that is, or holds, one is refused before anything is removed, and every patched file is confirmed present afterwards.
 - **Trim profiles** are lists of `f PATH` and `d PATH` lines in `profiles/`: `none` removes nothing and is what the base recipe uses, so the Afterglow remaster is the full ReactOS (every app, game, screensaver, applet and font, and Gecko, so the Internet Browser works when there is a network; its wallpapers are replaced by Afterglow's through `[wallpapers]`, not by the trim); `base` is the compact trim, which keeps the network card drivers and the network stack, and `recipes/afterglow-compact.toml` selects it. A recipe adds its own removals with `[trim] extra`, a list of files in the same format that are resolved relative to the recipe that lists them and applied after the profile, in order; they go through the same protection check, and a missing or malformed file is an error naming `trim.extra`. A downstream project keeps such a list in its own repository. A missing path is reported and skipped. `rl trim` works on a copy and refuses a golden disk.

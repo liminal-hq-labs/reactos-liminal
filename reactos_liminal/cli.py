@@ -28,6 +28,7 @@ from .paths import WorkDirError, resolve_work
 from .pin import PinError, pin_afterglow, pin_savers
 from .recipe import RecipeError, load, parse_size
 from .rustbuild import build_program, fetch_build_source, remote_builds
+from .safepaths import UnsafePathError
 from .settings import SettingsError
 from .trim import TrimError, profile_names
 from .vm import VmError
@@ -102,7 +103,9 @@ def _cmd_image(args: argparse.Namespace) -> int:
 		print(plan_image(recipe, work, golden, out, with_settings=not args.no_settings).describe())
 		return 0
 	tarball = Path(args.afterglow_tarball) if args.afterglow_tarball else None
-	image = build_image(recipe, work, golden, out, with_settings=not args.no_settings, afterglow_tarball=tarball, accel=args.accel)
+	image = build_image(
+		recipe, work, golden, out, with_settings=not args.no_settings, afterglow_tarball=tarball, accel=args.accel, overwrite=args.overwrite
+	)
 	print(image)
 	return 0
 
@@ -239,19 +242,20 @@ def _cmd_parts(args: argparse.Namespace) -> int:
 	if (work / "golden") in image.resolve().parents:
 		raise PartsError("refusing to change a golden disk; make an image with `rl image` first")
 	zero = recipe.section("outputs", "disk", "zero_free") if args.zero_free is None else args.zero_free
-	if zero:
-		result = zero_free_clusters(image)
-		holes = dig_holes(image)
-		print(
-			f"zero-free: {result.zeroed_clusters} of {result.free_clusters} free clusters held data and were zeroed "
-			f"({result.zeroed_mib:.1f} MiB); holes {'punched' if holes else 'not punched (fallocate is not installed)'}",
-			file=sys.stderr,
-		)
+	if args.zero_in_place:
+		zero = True
 	chunk = parse_size(args.chunk_size, "--chunk-size") if args.chunk_size else recipe.chunk_size
 	level = args.level or recipe.section("outputs", "parts", "zstd_level")
 	out = Path(args.out) if args.out else work / "dist" / "parts"
 	started = time.monotonic()
-	parts = make_parts(image, out, chunk, level)
+	parts = make_parts(image, out, chunk, level, work=work, zero_free=zero, zero_in_place=args.zero_in_place, overwrite=args.overwrite)
+	if parts.zero_free:
+		print(
+			f"zero-free: {parts.zero_free.zeroed_clusters} of {parts.zero_free.free_clusters} free clusters held data and were zeroed "
+			f"({parts.zero_free.zeroed_mib:.1f} MiB) {'in the image' if args.zero_in_place else 'on a copy'}; "
+			f"holes {'punched' if parts.holes else 'not punched (fallocate is not installed)'}",
+			file=sys.stderr,
+		)
 	print(
 		json.dumps(
 			{
@@ -374,6 +378,9 @@ def build_parser() -> argparse.ArgumentParser:
 	sub.add_argument("--no-settings", action="store_true", help="skip the build VM run that applies the registry settings")
 	sub.add_argument("--afterglow-tarball", metavar="FILE", help="use a local .tar.gz of the pinned Afterglow commit")
 	sub.add_argument("--accel", choices=("kvm", "tcg,thread=multi"), help="QEMU acceleration for the build VM")
+	sub.add_argument(
+		"--overwrite", action="store_true", help="replace an existing --out that rl did not make (never a golden disk or the work directory)"
+	)
 	_add_work(sub)
 	sub.set_defaults(func=_cmd_image)
 
@@ -482,7 +489,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 	sub = commands.add_parser("parts", help="split an image into zstd parts for v86, with a manifest")
 	sub.add_argument("recipe", help="recipe TOML file (supplies the part size and level)")
-	sub.add_argument("image", help="the image to split; free space is zeroed first unless --no-zero-free")
+	sub.add_argument("image", help="the image to split; it is not changed (free space is zeroed on a copy unless --no-zero-free)")
 	sub.add_argument("--out", metavar="DIR", help="parts folder (default: WORK/dist/parts)")
 	sub.add_argument("--chunk-size", metavar="SIZE", help="part size in bytes or such as 8MiB, instead of the recipe's")
 	sub.add_argument("--level", type=int, help="zstd level, instead of the recipe's")
@@ -490,7 +497,11 @@ def build_parser() -> argparse.ArgumentParser:
 		"--zero-free",
 		action=argparse.BooleanOptionalAction,
 		default=None,
-		help="zero free clusters and punch holes first (default: the recipe's)",
+		help="zero free clusters and punch holes, on a copy of the image (default: the recipe's)",
+	)
+	sub.add_argument("--zero-in-place", action="store_true", help="DESTRUCTIVE: zero the free clusters of the image itself, not a copy")
+	sub.add_argument(
+		"--overwrite", action="store_true", help="replace an existing --out that is not a folder of rl parts (never a protected path)"
 	)
 	_add_work(sub)
 	sub.set_defaults(func=_cmd_parts)
@@ -536,6 +547,7 @@ def main(argv: list[str] | None = None) -> int:
 		TrimError,
 		PatchError,
 		PartsError,
+		UnsafePathError,
 		ManifestError,
 		SumsError,
 		ZeroFreeError,
