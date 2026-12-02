@@ -213,8 +213,7 @@ def test_a_pre_installed_device_with_its_driver_on_the_disk_is_ok(disk, tmp_path
 	put(disk, tmp_path, "ReactOS/system32/drivers/ac97.sys", b"MZ")
 	put(disk, tmp_path, "ReactOS/system32/config/SYSTEM", _system_hive())
 	report = audit_image(disk, expected_devices=("PCI\\VEN_8086&DEV_2415",))
-	assert statuses(report, "device") == [OK]
-	assert statuses(report, "preinstalled device") == []
+	assert statuses(report, "preinstalled device") == [OK]
 	assert not report.blocking()
 
 
@@ -230,6 +229,7 @@ def test_an_expected_device_that_is_not_bound_fails_the_audit(disk, tmp_path):
 	report = audit_image(disk, expected_devices=("PCI\\VEN_8086&DEV_2415",))
 	assert statuses(report, "preinstalled device") == [DEAD]
 	assert report.blocking()
+
 
 
 def test_the_recipe_that_lists_the_pre_install_expects_the_card(base_recipe_path):

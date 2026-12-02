@@ -15,13 +15,14 @@
 #
 # Patchers run before the trim so that each one is checked against the stock file, and so that the trim cannot remove what a patcher
 # wrote. A recipe cannot change this order.
+import json
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import settings as settings_module
 from .afterglow import fetch_afterglow, prepare_afterglow
-from .audit import audit_image
+from .audit import audit_for_recipe, audit_image
 from .fetch import sha256_file
 from .install import golden_path
 from .licences import TEXTS, ChangeRecord, PatchChange, write_licence_files
@@ -329,7 +330,7 @@ def _build_into(
 		disk = FatImage(out)
 
 		log("image", f"2. patchers: {', '.join(patcher_names) or 'none'}")
-		record = ChangeRecord(trim_profile=profile.name, settings_applied=with_settings)
+		record = ChangeRecord(trim_profile=profile.name)
 		golden_disk = FatImage(golden)
 		patched = []
 		# A patcher leaves alone a file this recipe's trim removes (the patch list does not change, so the pins do not), because a trim
@@ -376,18 +377,45 @@ def _build_into(
 		if with_settings:
 			log("image", "6. settings in the build VM")
 			tree = scratch / "cd"
-			settings_module.write_settings_cd_tree(recipe, tree, afterglow_files)
+			nonce = settings_module.new_nonce()
+			cd_names = settings_module.write_settings_cd_tree(recipe, tree, afterglow_files, nonce)
 			iso = scratch / "setup.iso"
 			settings_module.make_settings_iso(tree, iso)
 			vm = PrivateVm(ensure(work, "build-vm"))
 			spec = settings_module.build_vm_spec(out, iso, accel)
 			try:
-				settings_module.apply_in_guest(vm, spec)
+				settings_module.apply_in_guest(vm, spec, nonce, settings_module.guest_actions(cd_names))
+				checked = settings_module.verify_settings(out, recipe, afterglow_files)
 			except settings_module.SettingsError as error:
 				raise ImageError(str(error)) from error
-	_log_audit(out)
+			log("image", f"   {checked} registry values read back from the image's hives")
+			guest_actions = len(settings_module.guest_actions(cd_names))
+			# CHANGES.txt says what was applied, so it is written again now that the settings are known to be in the image
+			record.settings_applied = True
+			write_licence_files(disk, recipe, record, scratch)
+	blocking = _gate_audit(recipe, out, afterglow_files, with_settings)
+	if with_settings:
+		result = {"completed": True, "guest_actions": guest_actions, "registry_values_checked": checked, "audit_blocking": blocking}
+		out.with_name(out.name + ".settings.json").write_text(json.dumps(result, indent=2) + "\n")
 	log("image", f"done: {out} ({disk.free_bytes() // (1024 * 1024)} MiB free inside)")
 	return out
+
+
+def _gate_audit(recipe: Recipe, image: Path, afterglow_files: Path | None, with_settings: bool) -> int:
+	"""The recipe-aware audit of a complete image (settings applied) fails the build on any blocking finding and returns the number of
+	blocking findings (so 0). A `--no-settings` image is a development build, so its audit is only logged."""
+	if not with_settings:
+		_log_audit(image)
+		return 0
+	report = audit_for_recipe(FatImage(image), recipe, afterglow_files)
+	blocking = report.blocking()
+	log("image", f"audit: {len(report.findings)} entries checked, {len(report.dead)} dead, {len(blocking)} blocking")
+	if blocking:
+		lines = [f"{finding.kind}: {finding.where} -> {finding.target} {finding.note}".rstrip() for finding in blocking[:40]]
+		if len(blocking) > len(lines):
+			lines.append(f"... and {len(blocking) - len(lines)} more")
+		raise ImageError("the image failed its audit:\n  " + "\n  ".join(lines))
+	return 0
 
 
 def _log_audit(image: Path) -> None:

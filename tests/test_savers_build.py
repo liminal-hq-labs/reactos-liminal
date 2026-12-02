@@ -419,7 +419,8 @@ def test_the_audit_fails_when_a_saver_the_recipe_writes_is_not_on_the_disk(tmp_p
 	report = audit_image(fat, expected_savers(load(base_recipe_path)))
 	assert [finding.target for finding in report.findings if finding.kind == "screensaver" and finding.status == DEAD] == ["AGCOLLCT.SCR"]
 	put(fat, tmp_path, "ReactOS/system32/AGCOLLCT.SCR")
-	assert main(["audit", str(fat.image), "--recipe", str(base_recipe_path)]) == 0
+	assert main(["audit", str(fat.image), "--recipe", str(base_recipe_path), "--no-settings"]) == 0
+	assert main(["audit", str(fat.image), "--recipe", str(base_recipe_path)]) == 1  # a complete image also needs its hives
 
 
 @needs_mtools

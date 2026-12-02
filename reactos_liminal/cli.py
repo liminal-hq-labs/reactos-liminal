@@ -11,7 +11,7 @@ from pathlib import Path
 from . import __version__, doctor
 from . import sounds as sounds_module
 from .afterglow import fetch_afterglow
-from .audit import audit_image, expected_devices, expected_savers
+from .audit import audit_for_recipe, audit_image
 from .fetch import FetchError, fetch_iso
 from .hashing import SumsError, check_sums, sums_text
 from .image import ImageError, build_image, plan_image, trim_image
@@ -279,7 +279,13 @@ def _cmd_audit(args: argparse.Namespace) -> int:
 		print(f"rl: no such image: {image}", file=sys.stderr)
 		return 2
 	recipe = load(args.recipe) if args.recipe else None
-	report = audit_image(FatImage(image), expected_savers(recipe) if recipe else (), expected_devices(recipe) if recipe else ())
+	if recipe:
+		files = Path(args.afterglow_files) if args.afterglow_files else None
+		if files is None and "afterglow" in recipe.data["inputs"] and not args.no_settings:
+			print("rl: no --afterglow-files, so the values Afterglow's own registry files set are not checked", file=sys.stderr)
+		report = audit_for_recipe(FatImage(image), recipe, files, settings_applied=not args.no_settings)
+	else:
+		report = audit_image(FatImage(image))
 	text = report.render(f"Shortcut and registry audit of {image.name}")
 	if args.out:
 		Path(args.out).write_text(text)
@@ -305,6 +311,7 @@ def _cmd_manifest(args: argparse.Namespace) -> int:
 		extra=parse_pairs(",".join(args.extra or [])),
 		peak_disk_mb=args.peak_disk_mb or 0,
 		built=args.built,
+		settings_result=json.loads(Path(args.settings_result).read_text()) if args.settings_result else None,
 	)
 	write_manifest(document, out)
 	print(out)
@@ -479,8 +486,13 @@ def build_parser() -> argparse.ArgumentParser:
 	sub.add_argument(
 		"--recipe",
 		metavar="FILE",
-		help="the recipe the image was built from: every screensaver it writes must be on the disk",
+		help="the recipe the image was built from: the audit of a complete image. Every hive must be readable, every screensaver, "
+		"pre-installed device and registry value the recipe writes must be there",
 	)
+	sub.add_argument(
+		"--afterglow-files", metavar="DIR", help="with --recipe, Afterglow's registry files (WORK/afterglow-files), to check the theme"
+	)
+	sub.add_argument("--no-settings", action="store_true", help="with --recipe, the image was built with `rl image --no-settings`")
 	sub.add_argument("--out", metavar="FILE", help="write the Markdown report here instead of printing it")
 	sub.add_argument(
 		"--strict",
@@ -518,6 +530,9 @@ def build_parser() -> argparse.ArgumentParser:
 	sub.add_argument("--v86-version", metavar="VERSION")
 	sub.add_argument("--peak-disk-mb", type=int)
 	sub.add_argument("--built", metavar="UTC_TIMESTAMP", help="build time (default: $SOURCE_DATE_EPOCH or now)")
+	sub.add_argument(
+		"--settings-result", metavar="FILE", help="the IMAGE.settings.json `rl image` wrote; without it the manifest claims no settings"
+	)
 	sub.set_defaults(func=_cmd_manifest)
 
 	sub = commands.add_parser("summary", help="print a build manifest as a Markdown job summary")

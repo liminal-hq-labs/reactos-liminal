@@ -75,9 +75,10 @@ def test_cd_names_fit_eight_dot_three():
 
 
 def test_the_apply_script_takes_the_page_file():
-	script = settings.apply_script("128 256")
+	script = settings.apply_script("128 256", "abc123")
 	assert '/d "C:\\pagefile.sys 128 256"' in script
-	assert "@PAGE_FILE@" not in script and "shutdown -s -t 0" in script
+	assert "@PAGE_FILE@" not in script and "@NONCE@" not in script and "shutdown -s -t 0" in script
+	assert "apply: done abc123" in script and "apply: status pagefile abc123 0" in script
 
 
 def test_the_cd_tree_has_crlf_files_and_the_script(fake_iso_recipe, tmp_path):

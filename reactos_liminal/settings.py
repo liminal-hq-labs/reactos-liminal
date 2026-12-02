@@ -6,13 +6,17 @@
 # The settings go on a small CD as .reg files with a command script. The build VM boots the image with that CD in drive D:, the Run box
 # starts the script, and the script applies every file and shuts the guest down so the disk is clean.
 import re
+import secrets
 import subprocess
 import time
 from pathlib import Path
 
+from .hive import REG_MULTI_SZ
 from .log import log
+from .mtools import FatImage
 from .paths import REPO
 from .recipe import REG_FILES, Recipe, is_reg_path
+from .regcheck import Expected, Mismatch, check_values, merge, parse_reg
 from .sounds import scheme_reg
 from .vm import PrivateVm, VmError, VmSpec, default_accel
 
@@ -133,11 +137,22 @@ def cd_file_name(index: int, name: str) -> str:
 	return f"{index:02d}_{stem}.REG"
 
 
-def apply_script(page_file: str) -> str:
-	return APPLY_TEMPLATE.read_text(encoding="utf-8").replace("@PAGE_FILE@", page_file)
+def new_nonce() -> str:
+	"""A fresh token for one build's guest run: the script repeats it in every status line, so a line left by another run, or a log that
+	is not this run's, is refused."""
+	return secrets.token_hex(8)
 
 
-def write_settings_cd_tree(recipe: Recipe, tree: Path, afterglow_files: Path | None = None) -> list[str]:
+def apply_script(page_file: str, nonce: str) -> str:
+	return APPLY_TEMPLATE.read_text(encoding="utf-8").replace("@PAGE_FILE@", page_file).replace("@NONCE@", nonce)
+
+
+def guest_actions(cd_names: list[str]) -> list[str]:
+	"""The actions the script reports, in the order it runs them: each registry file by its CD name, then the page file."""
+	return [*(f"reg:{name.upper()}" for name in cd_names), "pagefile"]
+
+
+def write_settings_cd_tree(recipe: Recipe, tree: Path, afterglow_files: Path | None = None, nonce: str = "") -> list[str]:
 	"""Write the files for the settings CD into `tree` and return their CD names. Registry files are CRLF text."""
 	tree.mkdir(parents=True, exist_ok=True)
 	names = []
@@ -145,7 +160,7 @@ def write_settings_cd_tree(recipe: Recipe, tree: Path, afterglow_files: Path | N
 		cd_name = cd_file_name(index, name)
 		(tree / cd_name).write_bytes(text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
 		names.append(cd_name)
-	script = apply_script(recipe.section("settings", "page_file"))
+	script = apply_script(recipe.section("settings", "page_file"), nonce or new_nonce())
 	(tree / "APPLY.CMD").write_bytes(script.replace("\r\n", "\n").replace("\n", "\r\n").encode("ascii"))
 	return names
 
@@ -163,9 +178,95 @@ def build_vm_spec(image: Path, settings_iso: Path, accel: str | None = None) -> 
 	return VmSpec(disk=image, cdrom=settings_iso, memory_mb=256, accel=accel or default_accel(), disk_cache="writethrough")
 
 
-def apply_in_guest(vm: PrivateVm, spec: VmSpec, boot_wait: int | None = None) -> None:
+STATUS_LINE = re.compile(r"^apply: status (\S+) (\S+) (-?\d+)\s*$")
+DONE_LINE = re.compile(r"^apply: done (\S+)\s*$")
+START_LINE = re.compile(r"^apply: start (\S+)\s*$")
+PAGING_FILES_KEY = "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management"
+
+
+def _action_name(name: str) -> str:
+	"""A reported action as `guest_actions` names it: a registry file by its CD file name, whatever drive and case the guest wrote."""
+	if name.lower().startswith("reg:"):
+		return "reg:" + re.split(r"[\\/]", name[4:])[-1].upper()
+	return name
+
+
+def guest_problems(report: str, nonce: str, actions: list[str]) -> list[str]:
+	"""What is wrong with the serial report of a guest run: no start line, a status line with another nonce, an action that reported
+	a non-zero errorlevel or did not report at all, an action nobody asked for, or no done line for this nonce. Empty when the run is
+	complete and clean."""
+	problems = []
+	lines = [line.strip() for line in report.splitlines()]
+	starts = [match.group(1) for line in lines if (match := START_LINE.match(line))]
+	if nonce not in starts:
+		problems.append("the script never reported its start with this build's nonce")
+	reported: dict[str, list[int]] = {}
+	for line in lines:
+		if not (match := STATUS_LINE.match(line)):
+			continue
+		action, seen, level = _action_name(match.group(1)), match.group(2), int(match.group(3))
+		if seen != nonce:
+			problems.append(f"status line for {action} carries nonce {seen}, not this build's")
+			continue
+		reported.setdefault(action, []).append(level)
+	for action in actions:
+		levels = reported.get(action)
+		if levels is None:
+			problems.append(f"{action}: no status line")
+		elif any(levels):
+			problems.append(f"{action}: errorlevel {', '.join(str(level) for level in levels if level)}")
+	problems += [f"{action}: not an action of this run" for action in reported if action not in actions]
+	done = [match.group(1) for line in lines if (match := DONE_LINE.match(line))]
+	if not done:
+		problems.append("the script did not report done")
+	elif nonce not in done:
+		problems.append(f"the script reported done with nonce {done[0]}, not this build's")
+	return problems
+
+
+def check_guest_report(report: str, nonce: str, actions: list[str]) -> None:
+	problems = guest_problems(report, nonce, actions)
+	if problems:
+		raise SettingsError("the settings were not applied:\n  " + "\n  ".join(problems))
+
+
+def expected_settings(recipe: Recipe, afterglow_files: Path | None = None) -> list[Expected]:
+	"""The registry values the settings step leaves behind: every value of every settings file, with a later file's value winning, and
+	the page file. Lines this reader cannot parse are left out."""
+	values = []
+	skipped: list[str] = []
+	for name, text in settings_files(recipe, afterglow_files).items():
+		values += parse_reg(text, name, skipped)
+	for line in skipped:
+		log("settings", f"not checked after the run (not read): {line}")
+	page_file = "C:\\pagefile.sys " + recipe.section("settings", "page_file")
+	values.append(Expected(PAGING_FILES_KEY, "PagingFiles", REG_MULTI_SZ, (page_file + "\0\0").encode("utf-16-le"), "pagefile"))
+	return merge(values)
+
+
+def mismatch_report(problems: list[Mismatch], limit: int = 40) -> str:
+	lines = [problem.line() for problem in problems[:limit]]
+	if len(problems) > limit:
+		lines.append(f"... and {len(problems) - limit} more")
+	return "\n  ".join(lines)
+
+
+def verify_settings(image: Path, recipe: Recipe, afterglow_files: Path | None = None) -> int:
+	"""Read the settings back from the image's offline hives after the guest run. Raises `SettingsError`, printing each expected and
+	found value, when any is missing or different. Returns the number of values checked."""
+	expected = expected_settings(recipe, afterglow_files)
+	problems = check_values(FatImage(image), expected)
+	if problems:
+		raise SettingsError(
+			f"the settings are not in the image's registry ({len(problems)} of {len(expected)}):\n  " + mismatch_report(problems)
+		)
+	return len(expected)
+
+
+def apply_in_guest(vm: PrivateVm, spec: VmSpec, nonce: str, actions: list[str], boot_wait: int | None = None) -> None:
 	"""Boot the image with the settings CD, run APPLY.CMD from the Run box and wait for the guest to shut itself down. The first Run
-	box after a boot is sometimes ignored, so the command is sent again until the script reports."""
+	box after a boot is sometimes ignored, so the command is sent again until the script reports; the script's lock file makes a second
+	copy do nothing. The serial report must then show every action with errorlevel 0, this build's nonce and a done line."""
 	fast = spec.accel == "kvm"
 	wait = boot_wait or (60 if fast else 400)
 	vm.start(spec)
@@ -174,7 +275,7 @@ def apply_in_guest(vm: PrivateVm, spec: VmSpec, boot_wait: int | None = None) ->
 		for attempt in range(1, 5):
 			vm.run_dialog("cmd /c D:\\APPLY.CMD")
 			time.sleep(max(wait // 4, 15))
-			if b"apply: start" in vm.serial_path.read_bytes():
+			if f"apply: start {nonce}".encode() in vm.serial_path.read_bytes():
 				break
 			log("settings", f"the Run box did not take it (try {attempt}), sending again")
 		if not vm.wait_exit(wait * 3):
@@ -184,6 +285,5 @@ def apply_in_guest(vm: PrivateVm, spec: VmSpec, boot_wait: int | None = None) ->
 	finally:
 		vm.stop()
 	report = vm.serial_path.read_text(errors="replace")
-	if "apply: done" not in report:
-		raise SettingsError("the settings were not applied; the script did not report done")
-	log("settings", "applied: " + ", ".join(line.strip() for line in report.splitlines() if line.startswith("apply:"))[:200])
+	check_guest_report(report, nonce, actions)
+	log("settings", f"guest reported {len(actions)} actions, all with errorlevel 0")

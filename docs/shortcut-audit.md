@@ -19,6 +19,23 @@
 
 A path is resolved as the guest would: `%SystemRoot%`, `%SystemDrive%`, `%ProgramFiles%` and the like are expanded, case is ignored as FAT does, a bare name is looked for in `system32` and the Windows folder, and anything on another drive, a URL or a variable that is not fixed (`%USERPROFILE%`) is `unchecked`. A link that holds only an item ID list names no path and is `unchecked` too.
 
+## What fails the audit
+
+`rl audit IMAGE` alone is lenient: it has no recipe, so it does not know which hives and devices the image must hold, and only the first group below fails it. `rl audit IMAGE --recipe RECIPE` is the audit of a complete image, and `rl image` runs it as its last step and fails the build on any blocking finding (RL-75.2). `--afterglow-files DIR` (WORK/afterglow-files) adds the values Afterglow's own registry files set, such as the theme; without it those are not checked. `--no-settings` says the image was built with `rl image --no-settings`: the recipe's savers and devices are checked and the hives and settings are not.
+
+| Finding | Class | Meaning |
+|---|---|---|
+| dead `shortcut`, `run`, `winlogon`, `applet` | blocking | what a user opens or the logon runs, whose file is gone |
+| dead `screensaver` | blocking with a recipe | a saver the recipe writes, or one selected, that is not on the disk |
+| dead `preinstalled device` | blocking with a recipe | hardware the recipe pre-installs (`ac97-preinstall`): no device key with a `Service`, no `Services` key or `ImagePath`, or no driver file on the disk |
+| dead `hive` | blocking with a recipe | SYSTEM, SOFTWARE or DEFAULT (and, once the settings ran, the signed-in user's `ntuser.dat`) is missing or not a hive |
+| dead `control set` | blocking with a recipe | `Select\Current` is missing, or names a control set the SYSTEM hive does not have; every `CurrentControlSet` value is read from the set it names |
+| dead `startup` | blocking with a recipe | a boot (0) or system (1) start driver that names a file, and the file is not on the disk: a trim went too far |
+| dead `setting` | blocking with a recipe | a registry value the recipe's settings write is missing or different in the hive; the note says what was found |
+| dead `device` | optional | any other PCI device bound to a driver that is not on the disk |
+| dead `app path`, `uninstall`, `association`, `font`, `desktop.ini`, `shortcut (elsewhere)` | optional | listed always, blocking only with `--strict` |
+| `icon missing`, `unchecked` | optional | listed, never blocking |
+
 ## The result
 
 Run on the images built from Afterglow `68d755c8`:
