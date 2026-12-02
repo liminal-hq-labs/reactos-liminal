@@ -435,12 +435,16 @@ def test_promotion_carries_the_settings_record_and_drops_a_stale_one(golden, tmp
 	def with_record(recipe, work, golden_disk, staged_image, *args):
 		result = real(recipe, work, golden_disk, staged_image, *args)
 		staged_image.with_name(staged_image.name + ".settings.json").write_text("{}")
+		staged_image.with_name(staged_image.name + ".payload.json").write_text("{}")
 		return result
 
 	monkeypatch.setattr(image, "_build_into", with_record)
 	build_image(recipe, work_dir, out=out, with_settings=False)
 	record = out.with_name("built.img.settings.json")
-	assert record.read_text() == "{}" and out.with_name(f"built.img{MARKER}").is_file() and leftovers(out.parent) == []
+	payload_record = out.with_name("built.img.payload.json")
+	assert record.read_text() == "{}" and payload_record.read_text() == "{}"
+	assert out.with_name(f"built.img{MARKER}").is_file() and leftovers(out.parent) == []
 	monkeypatch.setattr(image, "_build_into", real)
 	build_image(recipe, work_dir, out=out, with_settings=False)
 	assert not record.exists()  # the new image has no record, and the old one described the old image
+	assert payload_record.read_text() != "{}"  # the new manifest replaced the old one

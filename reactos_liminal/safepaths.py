@@ -26,7 +26,7 @@ from .paths import DEFAULT_WORK, REPO
 
 MARKER = ".rl-owned"
 PARTS_MANIFEST = "manifest.json"
-SIDECAR_SUFFIXES = (".settings.json",)
+SIDECAR_SUFFIXES = (".settings.json", ".payload.json")
 _PARTS_MANIFEST_KEYS = {"image", "size", "chunk", "parts", "sha256"}
 
 
@@ -232,8 +232,9 @@ class StagedOutput:
 			log("safe", f"restored the previous output {self.out} after an interrupted promotion")
 
 	def _promote_file(self) -> None:
-		"""Replace the file, then carry its sidecars (`NAME.settings.json`, `NAME.rl-owned`) from the staging folder, so they always
-		describe the image beside them. A known sidecar the new build did not write is removed, because it belongs to the old image."""
+		"""Replace the file, then carry its sidecars (`NAME.settings.json`, `NAME.payload.json`, `NAME.rl-owned`) from the staging
+		folder, so they always describe the image beside them. A known sidecar the new build did not write is removed, because it belongs
+		to the old image."""
 		assert self.stage is not None and self.path is not None
 		os.replace(self.path, self.out)
 		carried = sorted(path for path in self.stage.iterdir())

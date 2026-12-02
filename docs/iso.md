@@ -50,7 +50,7 @@ Two builds of the same tree with the same writer are byte for byte the same: eve
 | Default entry | Setup | the live environment, as stock |
 | `i386/unattend.inf` | the rendered answers (they partition and format disk 0) | **stock, always** |
 | `i386/txtsetup.sif` | Setup starts without the kernel debugger | stock |
-| Licence texts, `NOTICE.txt`, `CHANGES.txt` | none | from the finished image |
+| Licence texts, `NOTICE.txt`, `CHANGES.txt` | none | from the finished image, listed in `NAME.payload.json` |
 | Kept | in the work directory, deleted after the install | `WORK/dist/NAME-remaster.iso` |
 
 The two share the menu edit and every Setup edit below, and differ only in the answer files: `freeldr.ini`, `i386/txtsetup.sif` and `i386/unattend.inf` (a test asserts it). `check_no_answers` refuses to write the remastered ISO from a tree whose `[Unattend]` section of `unattend.inf` is not the stock one byte for byte, whose `UnattendSetupEnabled` is not `no`, that has a `[GuiRunOnce]` section, whose default entry is Setup, or that holds a name FreeLoader would overflow on. Every text edit is guarded: the stock file must be the exact one ReactOS 0.4.16 ships (an SHA-256 allow-list in `isotree.py`) and each line to change must occur once.

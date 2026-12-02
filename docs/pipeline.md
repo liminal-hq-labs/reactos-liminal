@@ -47,6 +47,49 @@ When the settings step has passed, `rl image` runs the recipe-aware audit of a c
 
 `--no-settings` skips step 6, and its image is a development build: the audit is logged and does not fail the build; `--dry-run` prints the plan and runs nothing.
 
+### The payload manifest
+
+`rl image` writes `images/NAME.payload.json` beside the image: what the build wrote, patched and removed, read back from the finished image. The ISO builder and the parity check read it, so the disc and the disk cannot disagree. It is a sidecar like `NAME.settings.json`: promoted with the image, removed when a new build does not write one, and written for a `--no-settings` image too (with `registry.applied` false). The reader is `reactos_liminal/payload.py`; the schema is version 1.
+
+The file is canonical JSON (sorted keys, two-space indent, one final newline, no timestamps, nothing machine-specific), so two builds of the same inputs give the same bytes.
+
+```json
+{
+  "schema": 1,
+  "recipe": {"name": "afterglow", "sha256": "…"},
+  "lock": {"sha256": "…"},
+  "files": [
+    {
+      "path": "ReactOS/system32/user32.dll",
+      "sha256": "…",
+      "size": 1234,
+      "kind": "patched",
+      "stock_sha256": "…",
+      "source": {"kind": "patcher", "name": "afterglow.pointers"},
+      "superseded": [{"sha256": "…", "source": {"kind": "patcher", "name": "afterglow.pointers"}}]
+    }
+  ],
+  "removals": [{"path": "ReactOS/system32/sol.exe", "kind": "file", "by": "trim"}],
+  "registry": {
+    "applied": true,
+    "files": [{"name": "display", "cd_name": "01_DISPL.REG", "sha256": "…"}],
+    "values": [{"key": "HKEY_LOCAL_MACHINE\\…", "name": "…", "type": 4, "data": "hex", "source": "display"}]
+  }
+}
+```
+
+- **`files`** has one entry for every path the build wrote or patched, sorted by path. `path` is the guest path as it is on the disk (case kept, forward slashes, no leading slash). `sha256` and `size` are of the bytes read back from the finished image after the settings step, not of a patcher's intermediate file, so a later write that replaced a patched file shows its own hash. Paths are unique ignoring case.
+- **`kind`** is `patched` (the path is on the stock disk, so the entry has `stock_sha256`), `added` (not on the stock disk), `generated` (`LICENSES/`, `NOTICE.txt`, `CHANGES.txt`) or `shortcut` (a `.lnk` the recipe makes).
+- **`source`** says where the last writer got the bytes: `{"kind": "patcher", "name"}`, `{"kind": "recipe", "name"}` (the recipe key, such as `files[Quill/Q.EXE]`, `sounds.scheme`, `wallpapers.scenes[sunset]`, `settings.wallpaper` or `shortcuts[Quill]`), `{"kind": "afterglow", "name"}` (the style and pointer files) or `{"kind": "generated", "name"}`. `pin` is added when the source has one: the build's SHA-256 for a `built:` file, the Afterglow commit for Afterglow's files.
+- **`superseded`** lists what a patcher produced for the path before a later write replaced it (the hash `CHANGES.txt` reports), so the two can be compared.
+- **`removals`** is every path the build deleted and that is not on the final disk: `by` is `trim`, `stock-wallpapers` or `shortcut-removal`, `kind` is `file` or `folder`. Apply the removals first, then the files. A removed file that the build wrote again is not listed.
+- **`registry`** is `applied` (the settings step ran and was read back), the ordered `files` the guest applied (each settings file by its recipe name and CD name, with the SHA-256 of the bytes on the settings CD) and the `values` that `regcheck.py` reads back after the run: full key, value name (empty for the default value), registry type number, the data in hex, and the settings file that wrote it. A later file's value wins, as in the hive. Without the settings step `files` and `values` are empty.
+- **`recipe.sha256`** hashes the names and contents of the recipe files read (the recipe and every `extends`); **`lock.sha256`** hashes the canonical lock document the recipe resolves to, so a recipe or lock change shows without a path.
+
+`CHANGES.txt` is checked against the manifest before it is written: the patched files, the added files and the removed paths it lists must be the ones the manifest holds, and a patched file's reported "after" sum must be its final hash or a `superseded` one. A disagreement fails the build.
+
+**Cabinet split.** `payload.to_cabinet_payload` turns a manifest and a reader for the bytes into the `PayloadFile` items for `i386/afterglow.cab`. `patched`, `added` and `generated` files go in, each to its folder: a path under `ReactOS/` goes to the folder relative to the installation folder (`system32`, or `\` for the folder itself) and any other path to a root-relative folder (`\Sounds`). `shortcut` files stay out, because the profile folder they sit in does not exist until the first logon. A path the cabinet cannot carry is reported, not dropped silently: a file at the root of the drive (`NOTICE.txt`, `freeldr.ini`), a name Setup cannot take, two different files with one name (the cabinet is flat), and bytes that do not match the manifest's hash.
+
 ### Checking the settings step
 
 A guest that exits does not prove its settings were written, so the host checks.
@@ -105,7 +148,7 @@ Zeroing and every mutating `FatImage` call (mcopy, mmd, mdel, mattrib and the re
 - **Checked first.** Before any write, the input and output paths are resolved and compared. Refused: the same path; an output that holds the input or sits inside it; the repository; the work directory or a folder that holds it; the golden folder and any disk in it; a symlink or hard link to the input or to a golden disk; an existing folder or file that rl did not make. The chunk size, the tools and `--out` are checked before the image is read or zeroed.
 - **RL-owned.** A folder is rl's when it is empty, holds `.rl-owned`, or holds the `manifest.json` that `rl parts` writes. An image file is rl's when it is in `WORK/images` or has a `NAME.rl-owned` sidecar beside it (`rl image` writes one next to an `--out` elsewhere). `--overwrite` replaces anything else, but never a protected path.
 - **Staged.** The result is built in a sibling `.NAME.rl-stage-XXXX` and promoted by rename only when every step has finished: for `rl image`, after the patchers, trim, files, notices, settings and audit. A lock file `.NAME.rl-lock` holds the pid of the run; a lock whose process is gone is taken over.
-- **Sidecars travel with the image.** `NAME.rl-owned` and the settings record `NAME.settings.json` are written into the staging folder and renamed beside the image right after it; a settings record the new build did not write is removed, because it described the old image.
+- **Sidecars travel with the image.** `NAME.rl-owned`, the settings record `NAME.settings.json` and the payload manifest `NAME.payload.json` are written into the staging folder and renamed beside the image right after it; a settings record or payload manifest the new build did not write is removed, because it described the old image.
 - **Recovery.** A file is replaced by one atomic rename. A folder is replaced by two, through `.NAME.rl-previous`; if a run dies between them, the next run puts the previous folder back (or removes the leftover when the new one arrived).
 - **On failure** the previous output is untouched, the staging folder is kept for diagnosis, and the message names it. Remove it with `rm -r` when done.
 
