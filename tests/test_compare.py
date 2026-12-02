@@ -86,6 +86,7 @@ def make_disk(tmp_path: Path, name: str, **changes) -> Path:
 	put(fat, tmp_path, "freeldr.ini", changes.get("freeldr", FREELDR))
 	put(fat, tmp_path, "ReactOS/system32/payload.dll", changes.get("payload", PAYLOAD_FILE))
 	put(fat, tmp_path, "ReactOS/system32/notepad.exe", b"MZ")
+	put(fat, tmp_path, f"{USER}/Desktop/Quill.lnk", changes.get("lnk", b"lnk"))
 	put(fat, tmp_path, "ReactOS/system32/config/SOFTWARE", changes.get("software", software_hive()))
 	put(fat, tmp_path, f"{USER}/ntuser.dat", changes.get("user", user_hive()))
 	for extra in changes.get("extra", []):
@@ -101,13 +102,46 @@ def pair(tmp_path):
 
 
 def write_manifest(tmp_path: Path, **overrides) -> Path:
+	"""A payload manifest in the real form (`payload.py`), with the one payload file, two removals and one registry value."""
 	data = {
 		"schema": 1,
-		"recipe": "r" * 8,
-		"lock": "l" * 8,
-		"files": [{"path": "C:\\ReactOS\\system32\\payload.dll", "sha256": sha(PAYLOAD_FILE), "size": len(PAYLOAD_FILE)}],
-		"removals": ["ReactOS/system32/winmine.exe", "ReactOS/Games"],
-		"registry": [{"key": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Afterglow", "name": "Version", "type": "REG_DWORD", "data": 3}],
+		"recipe": {"name": "afterglow", "sha256": "a" * 64},
+		"lock": {"sha256": "b" * 64},
+		"files": [
+			{
+				"path": "ReactOS/system32/payload.dll",
+				"sha256": sha(PAYLOAD_FILE),
+				"size": len(PAYLOAD_FILE),
+				"kind": "patched",
+				"stock_sha256": "c" * 64,
+				"source": {"kind": "patcher", "name": "afterglow.test"},
+				"superseded": [{"sha256": sha(b"first version"), "source": {"kind": "patcher", "name": "afterglow.first"}}],
+			},
+			{
+				"path": f"{USER}/Desktop/Quill.lnk",
+				"sha256": "d" * 64,
+				"size": 10,
+				"kind": "shortcut",
+				"source": {"kind": "recipe", "name": "shortcuts[Quill]"},
+			},
+		],
+		"removals": [
+			{"path": "ReactOS/system32/winmine.exe", "kind": "file", "by": "trim"},
+			{"path": "ReactOS/Games", "kind": "folder", "by": "trim"},
+		],
+		"registry": {
+			"applied": True,
+			"files": [{"name": "afterglow", "cd_name": "01_AG.REG", "sha256": "e" * 64}],
+			"values": [
+				{
+					"key": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Afterglow",
+					"name": "Version",
+					"type": 4,
+					"data": "03000000",
+					"source": "afterglow",
+				}
+			],
+		},
 	}
 	data.update(overrides)
 	path = tmp_path / "payload.json"
@@ -129,7 +163,7 @@ def test_two_matching_images_pass_and_the_images_are_not_touched(pair, tmp_path,
 	manifest = write_manifest(tmp_path)
 	assert run(tmp_path, first, second, "--manifest", str(manifest)) == 0
 	out = capsys.readouterr().out
-	assert "The two images match." in out and "payload files: 1" in out
+	assert "The two images match." in out and "payload files: 2" in out
 	assert [sha(path.read_bytes()) for path in pair] == before
 
 
@@ -281,7 +315,12 @@ def test_the_json_report_is_stable_sorted_and_written_safely(tmp_path):
 	assert out_one.read_text() == out_two.read_text()
 	data = json.loads(out_one.read_text())
 	assert data["ok"] is False and data["schema"] == 1 and data["images"] == {"a": "a.img", "b": "b.img"}
-	assert data["manifest"] == {"lock": "llllllll", "recipe": "rrrrrrrr"}
+	assert data["manifest"] == {
+		"lock_sha256": "b" * 64,
+		"recipe": "afterglow",
+		"recipe_sha256": "a" * 64,
+		"settings_applied": "yes",
+	}
 	wheres = [item["where"] for item in data["mismatches"] if item["area"] == "paths"]
 	assert wheres == ["ReactOS/a.txt", "ReactOS/z.txt"]
 	assert list(data) == sorted(data) and not list((tmp_path / "out").glob(".*"))
@@ -330,11 +369,31 @@ def test_a_missing_image_is_refused(pair, tmp_path, capsys):
 def test_manifest_paths_and_errors(tmp_path):
 	assert normal_path("C:\\ReactOS\\system32\\x.dll") == "ReactOS/system32/x.dll" and normal_path("/a/b/") == "a/b"
 	bad = tmp_path / "bad.json"
+	good = json.loads(write_manifest(tmp_path).read_text())
 	for text in (
 		"not json",
-		json.dumps({"files": [{"path": "x", "sha256": "short"}]}),
-		json.dumps({"registry": [{"key": "HKLM\\x", "type": "REG_NOPE"}]}),
+		json.dumps({**good, "schema": 2}),
+		json.dumps({**good, "files": [{**good["files"][0], "sha256": "short"}]}),
+		json.dumps({**good, "registry": {"applied": True, "files": [], "values": [{**good["registry"]["values"][0], "data": "zz"}]}}),
 	):
 		bad.write_text(text)
 		with pytest.raises(CompareError):
 			load_payload(bad)
+
+
+def test_a_shortcut_is_only_looked_for_and_a_replaced_patch_is_named(tmp_path):
+	first = make_disk(tmp_path, "a.img")
+	second = make_disk(tmp_path, "b.img", payload=b"first version", lnk=b"a different lnk, made later")
+	report = compare_images(first, second, load_payload(write_manifest(tmp_path)))
+	assert areas(report) == [("files", "b")]
+	assert "afterglow.first" in report.mismatches[0].found
+	third = make_disk(tmp_path, "c.img", remove=[f"{USER}/Desktop/Quill.lnk"])
+	missing = compare_images(third, third, load_payload(write_manifest(tmp_path)))
+	assert [item.where for item in missing.mismatches] == [f"{USER}/Desktop/Quill.lnk"] * 2
+
+
+def test_a_manifest_without_settings_checks_no_registry_values(tmp_path):
+	manifest = write_manifest(tmp_path, registry={"applied": False, "files": [], "values": []})
+	first = make_disk(tmp_path, "a.img")
+	second = make_disk(tmp_path, "b.img", software=software_hive(afterglow=9))
+	assert compare_images(first, second, load_payload(manifest)).counts["registry values"] == 0

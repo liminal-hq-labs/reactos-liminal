@@ -159,9 +159,9 @@ Zeroing and every mutating `FatImage` call (mcopy, mmd, mdel, mattrib and the re
 **Must match:**
 
 - **Paths.** The set of files and folders, less the allow-list. A path on one disk only is reported as "only in a" or "only in b".
-- **Payload files.** The SHA-256 (and size) of each `files` entry of the payload manifest, on each disk against the manifest.
-- **Removals.** Each trimmed path in the manifest is absent from both disks, a folder with everything below it.
-- **Registry values.** Each value in the manifest's `registry` list and in each `--reg` file, read back from the hives of each disk (the same reader as the settings check). The value's type and data must be equal.
+- **Payload files.** The SHA-256 and size of each `files` entry of the payload manifest ([the payload manifest](#the-payload-manifest)), on each disk against the manifest. A shortcut is only looked for, because the first logon makes it again with its own times. A hash that is a `superseded` one is reported with the patcher whose version it is.
+- **Removals.** Each path in the manifest's `removals` is absent from both disks, a folder with everything below it.
+- **Registry values.** Each value in the manifest's `registry.values` and in each `--reg` file, read back from the hives of each disk (the same reader as the settings check). The value's type and data must be equal.
 - **Winlogon, theme and sounds.** `Shell` and `GinaDLL` of Winlogon; the `ThemeManager` keys; `AppEvents\Schemes`. These are compared between the two disks, every value below the key.
 - **`freeldr.ini`**, with line endings ignored.
 

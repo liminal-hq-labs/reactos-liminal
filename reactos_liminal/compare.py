@@ -10,14 +10,14 @@ import fnmatch
 import hashlib
 import json
 import os
-import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .hive import REG_BINARY, REG_EXPAND_SZ, REG_MULTI_SZ, REG_SZ, HiveError, RegistryValue
+from . import payload as payload_module
+from .hive import HiveError, RegistryValue
 from .mtools import FatImage, MtoolsError
+from .payload import FileEntry
 from .regcheck import (
-	REG_DWORD,
 	ROOTS,
 	SOFTWARE_HIVE,
 	USER_HIVE,
@@ -45,13 +45,6 @@ SUBTREES = (
 	("sounds", "HKU\\.DEFAULT\\AppEvents\\Schemes", DEFAULT_HIVE, "AppEvents\\Schemes"),
 )
 WINLOGON_VALUES = ("Shell", "GinaDLL")
-KIND_NAMES = {
-	"REG_SZ": REG_SZ,
-	"REG_EXPAND_SZ": REG_EXPAND_SZ,
-	"REG_BINARY": REG_BINARY,
-	"REG_DWORD": REG_DWORD,
-	"REG_MULTI_SZ": REG_MULTI_SZ,
-}
 
 
 class CompareError(Exception):
@@ -196,16 +189,11 @@ def load_allow(extra: Path | None = None) -> Allow:
 	return Allow(entries)
 
 
-@dataclass(frozen=True)
-class PayloadFile:
-	path: str
-	sha256: str
-	size: int | None = None
-
-
 @dataclass
 class Payload:
-	files: list[PayloadFile] = field(default_factory=list)
+	"""What a payload manifest (`payload.py`, `docs/pipeline.md`) says the image holds, in the form the comparison reads it."""
+
+	files: list[FileEntry] = field(default_factory=list)
 	removals: list[str] = field(default_factory=list)
 	registry: list[Expected] = field(default_factory=list)
 	info: dict[str, str] = field(default_factory=dict)
@@ -219,55 +207,27 @@ def normal_path(path: str) -> str:
 	return text.strip("/")
 
 
-def _expected_from_manifest(raw: dict, where: str) -> Expected:
-	kind_name = str(raw.get("type", "REG_SZ")).upper()
-	kind = KIND_NAMES.get(kind_name)
-	key, name, value = raw.get("key"), raw.get("name", ""), raw.get("data")
-	if kind is None or not isinstance(key, str) or not isinstance(name, str):
-		raise CompareError(f"{where}: needs a `key`, a `name` and a `type` of {', '.join(KIND_NAMES)}")
-	try:
-		if kind in (REG_SZ, REG_EXPAND_SZ):
-			data = (str(value) + "\0").encode("utf-16-le")
-		elif kind == REG_MULTI_SZ:
-			data = ("\0".join(value) + "\0\0").encode("utf-16-le")
-		elif kind == REG_DWORD:
-			data = struct.pack("<I", int(value, 16) if isinstance(value, str) else int(value))
-		else:
-			data = bytes.fromhex(value)
-	except (TypeError, ValueError, struct.error) as error:
-		raise CompareError(f"{where}: the data does not fit the type {kind_name}") from error
-	return Expected(key, name, kind, data, "manifest")
-
-
 def load_payload(path: Path) -> Payload:
-	"""A payload manifest: `files` (each with `path`, `sha256` and optionally `size`), `removals` (paths) and `registry` (each with
-	`key`, `name`, `type` and `data`); `recipe` and `lock` digests are carried into the report."""
+	"""Read a payload manifest with `payload.load` (which checks it) and keep what the comparison needs: every file with its SHA-256
+	and kind, the removed paths, and the registry values read back after the settings step. The recipe and lock digests go into the
+	report."""
 	try:
-		data = json.loads(Path(path).read_text())
-	except (OSError, ValueError) as error:
-		raise CompareError(f"cannot read the manifest {path}: {error}") from error
-	if not isinstance(data, dict):
-		raise CompareError(f"{path}: expected a JSON object")
-	payload = Payload()
-	for index, raw in enumerate(data.get("files", [])):
-		guest = raw.get("path") or raw.get("guest") if isinstance(raw, dict) else None
-		digest = raw.get("sha256") if isinstance(raw, dict) else None
-		if not isinstance(guest, str) or not isinstance(digest, str) or len(digest) != 64:
-			raise CompareError(f"{path}: file {index} needs a `path` and a 64-digit `sha256`")
-		size = raw.get("size")
-		payload.files.append(PayloadFile(normal_path(guest), digest.lower(), size if isinstance(size, int) else None))
-	for raw in data.get("removals", []):
-		if not isinstance(raw, str):
-			raise CompareError(f"{path}: a removal must be a path")
-		payload.removals.append(normal_path(raw))
-	for index, raw in enumerate(data.get("registry", [])):
-		if not isinstance(raw, dict):
-			raise CompareError(f"{path}: registry entry {index} must be an object")
-		payload.registry.append(_expected_from_manifest(raw, f"{path}: registry entry {index}"))
-	for name in ("recipe", "lock"):
-		if isinstance(data.get(name), str):
-			payload.info[name] = data[name]
-	return payload
+		manifest = payload_module.load(Path(path))
+	except payload_module.PayloadError as error:
+		raise CompareError(str(error)) from error
+	registry = []
+	for index, item in enumerate(manifest.registry["values"]):
+		try:
+			registry.append(Expected(item["key"], item["name"], int(item["type"]), bytes.fromhex(item["data"]), str(item["source"])))
+		except (TypeError, ValueError) as error:
+			raise CompareError(f"{path}: registry value {index} has a type or data that cannot be read: {error}") from error
+	info = {
+		"recipe": str(manifest.recipe["name"]),
+		"recipe_sha256": str(manifest.recipe["sha256"]),
+		"lock_sha256": manifest.lock_sha256,
+		"settings_applied": "yes" if manifest.registry["applied"] else "no",
+	}
+	return Payload(list(manifest.files), [normal_path(item.path) for item in manifest.removals], registry, info)
 
 
 def load_reg_files(paths: list[Path]) -> list[Expected]:
@@ -398,15 +358,22 @@ def compare_images(
 	payload = payload or Payload()
 	report.manifest = dict(payload.info)
 
-	# The payload files: the manifest's SHA-256 (and size) on each disk.
+	# The payload files: the manifest's SHA-256 (and size) on each disk. A shortcut is made again by the first logon, with its own times,
+	# so it is only looked for. A hash that is one a patcher made before a later write replaced it says the later write was lost.
 	for item in payload.files:
 		for name, fat in (("a", fat_a), ("b", fat_b)):
+			if item.kind == "shortcut":
+				if item.path.lower() not in (by_lower_a if name == "a" else by_lower_b):
+					problems.append(Mismatch("files", item.path, "present", "missing", name))
+				continue
 			found = _file_digest(fat, item.path)
 			if found is None:
 				problems.append(Mismatch("files", item.path, item.sha256, "missing", name))
 			elif found[0] != item.sha256:
-				problems.append(Mismatch("files", item.path, item.sha256, found[0], name))
-			elif item.size is not None and found[1] != item.size:
+				old = [entry["source"]["name"] for entry in item.superseded if entry["sha256"] == found[0]]
+				note = f" (the version {old[0]} made, before a later write replaced it)" if old else ""
+				problems.append(Mismatch("files", item.path, item.sha256, found[0] + note, name))
+			elif found[1] != item.size:
 				problems.append(Mismatch("files", item.path, f"{item.size} bytes", f"{found[1]} bytes", name))
 	report.counts["payload files"] = len(payload.files)
 
