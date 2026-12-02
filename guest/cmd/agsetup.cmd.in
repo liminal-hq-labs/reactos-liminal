@@ -1,0 +1,37 @@
+@echo off
+rem First-logon script of the Afterglow install disc: applies the registry files, the page file, the desktop shortcuts, the root notices and
+rem the boot menu, then restarts. Setup writes the hives, the profiles and freeldr.ini itself, so none of that can ship as a file.
+rem (c) Copyright 2026 Liminal HQ, Scott Morris
+rem SPDX-License-Identifier: Apache-2.0 OR MIT
+rem
+rem agreg.inf puts one RunOnce entry in HKLM that runs this from %SystemRoot%\Afterglow, as the first user who logs on. firstboot.py fills
+rem in the nonce and the action blocks. Every action reports one line, "agsetup: status ACTION NONCE ERRORLEVEL", to the log file and, in
+rem a build made for a machine with a serial port, to COM1. The done line and the file agsetup.done (which holds the nonce) are written
+rem only when every action reported 0. The lock file and the done file make a second copy do nothing.
+set AG=%SystemRoot%\Afterglow
+set LOG=C:\Afterglow\agsetup.log
+if not exist C:\Afterglow mkdir C:\Afterglow
+if exist C:\Afterglow\agsetup.done (
+	echo agsetup: duplicate @NONCE@ >> %LOG%
+	exit
+)
+if exist C:\Afterglow\agsetup.lck (
+	echo agsetup: duplicate @NONCE@ >> %LOG%
+	exit
+)
+echo @NONCE@ > C:\Afterglow\agsetup.lck
+set FAILED=
+set ROOTOK=
+if /i "%SystemRoot%"=="C:\ReactOS" set ROOTOK=1
+echo agsetup: start @NONCE@ >> %LOG%
+echo agsetup: systemroot %SystemRoot% >> %LOG%
+if not defined ROOTOK echo agsetup: the system folder is not C:\ReactOS, so values tied to that folder are skipped >> %LOG%
+@ACTIONS@
+del C:\Afterglow\agsetup.lck
+if not defined FAILED (
+	echo agsetup: done @NONCE@ >> %LOG%
+	echo @NONCE@ > C:\Afterglow\agsetup.done
+)
+echo Afterglow is set up. Restarting in 10 seconds so the logon screen and the shell take effect.
+shutdown -r -t 10
+exit

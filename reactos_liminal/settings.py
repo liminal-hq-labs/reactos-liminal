@@ -178,9 +178,17 @@ def build_vm_spec(image: Path, settings_iso: Path, accel: str | None = None) -> 
 	return VmSpec(disk=image, cdrom=settings_iso, memory_mb=256, accel=accel or default_accel(), disk_cache="writethrough")
 
 
-STATUS_LINE = re.compile(r"^apply: status (\S+) (\S+) (-?\d+)\s*$")
-DONE_LINE = re.compile(r"^apply: done (\S+)\s*$")
-START_LINE = re.compile(r"^apply: start (\S+)\s*$")
+def report_patterns(prefix: str) -> tuple[re.Pattern, re.Pattern, re.Pattern]:
+	"""The status, done and start line patterns for a script that reports as `PREFIX: status ...` (`apply` for the settings run,
+	`agsetup` for the first-logon script)."""
+	word = re.escape(prefix)
+	return (
+		re.compile(rf"^{word}: status (\S+) (\S+) (-?\d+)\s*$"),
+		re.compile(rf"^{word}: done (\S+)\s*$"),
+		re.compile(rf"^{word}: start (\S+)\s*$"),
+	)
+
+
 PAGING_FILES_KEY = "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management"
 
 
@@ -191,18 +199,19 @@ def _action_name(name: str) -> str:
 	return name
 
 
-def guest_problems(report: str, nonce: str, actions: list[str]) -> list[str]:
+def guest_problems(report: str, nonce: str, actions: list[str], prefix: str = "apply") -> list[str]:
 	"""What is wrong with the serial report of a guest run: no start line, a status line with another nonce, an action that reported
 	a non-zero errorlevel or did not report at all, an action nobody asked for, or no done line for this nonce. Empty when the run is
 	complete and clean."""
+	status_line, done_line, start_line = report_patterns(prefix)
 	problems = []
 	lines = [line.strip() for line in report.splitlines()]
-	starts = [match.group(1) for line in lines if (match := START_LINE.match(line))]
+	starts = [match.group(1) for line in lines if (match := start_line.match(line))]
 	if nonce not in starts:
 		problems.append("the script never reported its start with this build's nonce")
 	reported: dict[str, list[int]] = {}
 	for line in lines:
-		if not (match := STATUS_LINE.match(line)):
+		if not (match := status_line.match(line)):
 			continue
 		action, seen, level = _action_name(match.group(1)), match.group(2), int(match.group(3))
 		if seen != nonce:
@@ -216,7 +225,7 @@ def guest_problems(report: str, nonce: str, actions: list[str]) -> list[str]:
 		elif any(levels):
 			problems.append(f"{action}: errorlevel {', '.join(str(level) for level in levels if level)}")
 	problems += [f"{action}: not an action of this run" for action in reported if action not in actions]
-	done = [match.group(1) for line in lines if (match := DONE_LINE.match(line))]
+	done = [match.group(1) for line in lines if (match := done_line.match(line))]
 	if not done:
 		problems.append("the script did not report done")
 	elif nonce not in done:

@@ -22,6 +22,10 @@
 		"writer": "genisoimage 1.1.11",
 		"volume": "ReactOS",
 		"epoch": 1756425600,
+		"exclude_reg": [
+			"ac97-preinstall",
+			"ac97-volume-control"
+		],
 		"cabinet_writer": "gcab 1.6"
 	},
 	"answers_sha256": "5d21e2cf6c563931101f548ae31d48a3d4155c77c27021d2e6655c1200605dd5",
