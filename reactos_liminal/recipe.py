@@ -119,6 +119,16 @@ def _reg_files(value: Any, key: str) -> list[str]:
 	return [*named, *paths]
 
 
+def _reg_names(value: Any, key: str) -> list[str]:
+	"""Names of settings files (the keys `settings.settings_files` gives): a built-in name, `appearance`, or the stem of a recipe's own
+	`.reg` file."""
+	names = _name_list(None)(value, key)
+	for item in names:
+		if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", item):
+			raise RecipeError(f"{key}: {item!r} is not a settings file name (lowercase letters, digits, hyphens)")
+	return names
+
+
 def _commit(value: Any, key: str) -> str:
 	if not isinstance(value, str) or not HEX40.match(value):
 		raise RecipeError(f"{key}: expected a full 40-digit lowercase commit")
@@ -402,6 +412,7 @@ SCHEMA: dict[str, Any] = {
 		"writer": (_writer, ISO_WRITER_PIN),
 		"volume": (_volume, "ReactOS"),
 		"epoch": (_int(0, 4_102_444_800), ISO_EPOCH),
+		"exclude_reg": (_reg_names, ["ac97-preinstall", "ac97-volume-control"]),
 	},
 	"settings": {
 		"display_width": (_int(640, 4096), 1024),

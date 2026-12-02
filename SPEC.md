@@ -207,7 +207,12 @@ Completed by the owner before the first ISO release:
 | `install.computer_name` | `REACTOS` | Guest computer name |
 | `patchers.list` | includes `afterglow.colours` | The `win32k.sys` colour patch; leave it out to keep ReactOS's blue before the logon (RL-57) |
 | `media.live` | `true` | Theme the ISO's live environment |
+| `iso.exclude_reg` | `ac97-preinstall`, `ac97-volume-control` | Settings files the install disc's first-logon script does not apply (RL-81.3) |
 | `outputs.state.threads` | `1` | zstd threads for the state (multi-threaded long-distance matching crashed once) |
+
+### First logon of the install disc
+
+The published ISO cannot ship registry settings, desktop shortcuts or the boot menu as files, because Setup writes the hives, the profiles and `freeldr.ini` itself. A RunOnce entry in `i386/agreg.inf` starts `%SystemRoot%\Afterglow\AGSETUP.CMD` at the first logon; it applies the recipe's settings files (minus `iso.exclude_reg`), the page file, the shortcuts and the root notices, replaces a stock `freeldr.ini` with Afterglow's only on an exact match, and restarts. A system folder other than `C:\ReactOS` is not supported: the values tied to that folder are skipped and logged. See [docs/iso.md](docs/iso.md#first-logon) and RL-81.
 
 ## Security and privacy
 

@@ -79,6 +79,40 @@ Every boot of the disc's live environment runs syssetup's `InstallLiveCD`, which
 
 Not verified: no live boot has run this. **Open question:** whether `HKCU` during `InstallLiveCD` is the hive the live Explorer reads (both may run as SYSTEM, and a SYSTEM process's `HKCU` is `HKU\.DEFAULT`). The test is a screenshot of the booted disc (WP-ISO-9e): if the Afterglow colours, wallpaper and Explorer settings show, `HKCU` is right; if not, build with `hkcu="HKU.DEFAULT"`, which writes the same values under `HKU\.DEFAULT`. Also unchecked: that `%10%` expands in an `AddReg` string in ReactOS's setupapi (its directory-id table has it), that the style is picked up from `Afterglow\afterglow.msstyles`, and that a disc without `C:` shows the shortcuts' targets.
 
+## First logon
+
+The second cabinet cannot carry what Setup writes itself: the registry hives, the user profiles and the installed `freeldr.ini`. `[GuiRunOnce]` runs only in unattended mode, which the published disc never is, so the disc takes another route (RL-81). `isotree.add_hive_inf` and `agreg_inf` add one HKLM `RunOnce` value, `AfterglowSetup`, whose command is `cmd /c %SystemRoot%\Afterglow\AGSETUP.CMD` (written `%%SystemRoot%%` in the `.inf`, because Setup's reader takes `%` as the start of a string key). `reactos_liminal/firstboot.py` makes the script and its files:
+
+```python
+files = firstboot.build_agsetup(recipe, manifest, nonce, read=read_image_file, stock_menus={"unattended": stock_bytes}, serial=False)
+# files.payload: the PayloadFile list to add to the cabinet's payload
+# files.run_once_command: for isotree.agreg_inf and apply_second_cabinet
+# files.manifest_section: the "firstboot" section for the payload manifest (nonce, actions, log, marker, files)
+```
+
+The files go in the cabinet under `Afterglow` (the installation folder's `Afterglow`, so `C:\ReactOS\Afterglow`) and `Afterglow\lnk`, with 8.3 names (the cabinet has not been proved with a space in a name):
+
+| File | What |
+|---|---|
+| `AGSETUP.CMD` | made from `guest/cmd/agsetup.cmd.in`; CRLF, ASCII |
+| `01_DISPL.REG`, … | each file of `settings.settings_files` minus `[iso] exclude_reg`, named as the settings CD names them |
+| `lnk\LNK01.LNK`, … | one link per recipe `[[shortcuts]]` entry, made with `lnk.make_lnk` (the payload manifest classes shortcuts as `shortcut`, outside the cabinet split, so the first-logon payload owns them); each is checked against the manifest's hash when the manifest lists it |
+| `NOTICE.TXT`, `CHANGES.TXT` | the root notices, which the cabinet refuses at the drive's root; the script copies them to `C:\NOTICE.txt` and `C:\CHANGES.txt`. Taken through `read` and checked against the manifest |
+| `FLS1.INI`, `FLA1.INI` | a captured stock `freeldr.ini` and the Afterglow menu `patch_boot.afterglow_menu` makes from it, one pair per variant. Only when `stock_menus` is given |
+
+**What the script does.** It runs as the first user who logs on, with a lock file and a done file so a second copy does nothing. Each step is logged and reports `agsetup: status ACTION NONCE ERRORLEVEL`; the host reads the log with `settings.guest_problems(report, nonce, actions, "agsetup")` (`firstboot.check_report`). Where the build asks for it (`serial=True`) every line also goes to COM1; on a real machine the log is `C:\Afterglow\agsetup.log` and `C:\Afterglow\agsetup.done` (the nonce) marks a clean run, which the parity test reads from the disk. The nonce is per build and is in `files.manifest_section`, for the payload manifest's `firstboot` key (the manifest reader ignores keys it does not know).
+
+1. **Registry files.** Every file in order. `regional-canada` runs only when the installed locale is 0409 or 1009: the script lists `HKLM\SYSTEM\CurrentControlSet\Control\Nls\Locale` (default value) and `HKCU\Control Panel\International` (`Locale`) into a file and looks for either with `find`. The wizard's Appearance page may apply a different theme until the script runs; the script's files override it.
+2. **Page file.** The same `reg add` the settings run uses.
+3. **Shortcuts.** The links are copied to `%USERPROFILE%\Desktop` (the profile of the user who logs on, the folder `rl image` writes them to for the Administrator); the recipe's `remove_desktop_shortcuts` are deleted from that folder and from All Users' desktop.
+4. **Root notices.**
+5. **`freeldr.ini`.** Guarded like a patcher. The installed `C:\freeldr.ini` is compared byte for byte (`fc /b`) with each captured stock menu; only an exact match is replaced, after a backup and with the file attributes put back. A file that is already the Afterglow menu is left; anything else is left and logged `freeldr.ini unexpected`. Nothing is replaced unless `agntoskr.exe` is installed. `firstboot.freeldr_outcome` is the same decision on bytes and `cmd_freeldr_table` reads the order back from the script, so a test keeps the two equal. Stock menus are never committed (they are files ReactOS writes): the build reads the captured one from its own golden disk, and `firstboot.STOCK_MENUS` pins its SHA-256 and the Afterglow text's. The unattended variant is pinned (`patch_boot.MENU_STOCK_SHA256`); the interactive install's file has not been captured, so only `unattended` is accepted until its pair is added there.
+6. **Restart.** A visible message, then `shutdown -r -t 10`, so `GinaDLL` and the shell take effect. A run with a failed action restarts as well; the log says what failed.
+
+**Not C:\ReactOS.** Only the default system folder is supported. The script checks `%SystemRoot%`, logs it and, when it differs, skips the registry files, shortcuts and menu whose values name `C:\ReactOS` (their status is 0 with a `skip` line) instead of writing wrong values. The boot partition is assumed to be `C:`.
+
+**Not verified.** No real first logon has run: that the `RunOnce` entry fires from a Setup-made profile, that ReactOS's `cmd` accepts each construct (chained `if defined X if not exist`, nested `if ... ( ... ) else ( ... )`, `set GO=` with an empty value, `%VAR%` inside a parenthesised block, `if errorlevel` after `find`, `fc` and `copy`), that `find` returns errorlevel 1 when there is no match, that `fc /b` returns 0 only for identical files, and that `shutdown -r -t 10` restarts (`fc.exe`, `find.exe`, `reg.exe`, `attrib.exe` and `shutdown.exe` are in the 0.4.16 `system32`, read from a golden disk).
+
 ## Using the fallback
 
 `rl install --in-place-iso` makes the install CD the earlier way, by overwriting three files of a copy of the official ISO at their own sizes (`isopatch.py`). It stays for one release as a fallback and gives a golden disk of its own key. It does not apply to `rl iso`.

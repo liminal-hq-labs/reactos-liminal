@@ -174,6 +174,7 @@ def test_the_lock_pins_one_iso_writer(fake_iso_recipe):
 		"writer": "genisoimage 1.1.11",
 		"volume": "ReactOS",
 		"epoch": 1756425600,
+		"exclude_reg": ["ac97-preinstall", "ac97-volume-control"],
 		"cabinet_writer": "gcab 1.6",
 	}
 	recipe.data["iso"]["writer"] = "mkisofs 3.02a09"

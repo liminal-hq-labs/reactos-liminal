@@ -293,7 +293,24 @@ def test_the_iso_table_defaults_to_the_pinned_writer_and_the_official_label(base
 	from reactos_liminal.recipe import ISO_EPOCH, ISO_WRITER_PIN
 
 	iso = load(base_recipe_path).section("iso")
-	assert iso == {"writer": ISO_WRITER_PIN, "volume": "ReactOS", "epoch": ISO_EPOCH}
+	assert iso == {
+		"writer": ISO_WRITER_PIN,
+		"volume": "ReactOS",
+		"epoch": ISO_EPOCH,
+		"exclude_reg": ["ac97-preinstall", "ac97-volume-control"],
+	}
+
+
+def test_exclude_reg_takes_setting_file_names_and_refuses_anything_else(base_recipe_path, tmp_path):
+	path = tmp_path / "r.toml"
+	path.write_text(f'[recipe]\nname = "x"\nextends = "{base_recipe_path}"\n[iso]\nexclude_reg = ["quiet", "my-own"]\n')
+	assert load(path).section("iso", "exclude_reg") == ["quiet", "my-own"]
+	path.write_text(f'[recipe]\nname = "x"\nextends = "{base_recipe_path}"\n[iso]\nexclude_reg = []\n')
+	assert load(path).section("iso", "exclude_reg") == []
+	for bad in ('["A/b"]', '["quiet", "quiet"]', '"quiet"'):
+		path.write_text(f'[recipe]\nname = "x"\nextends = "{base_recipe_path}"\n[iso]\nexclude_reg = {bad}\n')
+		with pytest.raises(RecipeError, match="iso.exclude_reg"):
+			load(path)
 
 
 @pytest.mark.parametrize("key, value", [("writer", "xorriso 1.5.8"), ("writer", "genisoimage"), ("volume", "a/b"), ("volume", "x" * 33)])
