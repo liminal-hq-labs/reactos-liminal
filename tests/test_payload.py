@@ -373,3 +373,69 @@ def test_the_cabinet_split_spells_a_folder_one_way_and_reads_the_real_image(dres
 	assert ("\\LICENSES", "GPL-2.0.txt") in placed  # a folder outside ReactOS is spelled from the drive root
 	assert {item.path for item in split.refused} == {"NOTICE.txt", "CHANGES.txt"}
 	assert [item.path for item in split.skipped] == ["Documents and Settings/Administrator/Desktop/Quill.lnk"]
+
+
+def test_paths_resolve_against_the_disks_own_spelling(fat, tmp_path):
+	"""Hidden and system files, short and long names, names with spaces and folders in mixed case all resolve, and the disk's case is kept."""
+	disk = FatImage(fat.image)
+	source = tmp_path / "f"
+	source.write_bytes(b"x")
+	for folder in (
+		"ReactOS",
+		"ReactOS/System32",
+		"Documents and Settings",
+		"Documents and Settings/Administrator",
+		"Sounds",
+		"ReactOS/Web",
+	):
+		disk.make_directory(folder)
+	for name in (
+		"FREELDR.INI",
+		"ReactOS/System32/CARDS.DLL",
+		"ReactOS/agexplorer.exe",
+		"ReactOS/AGNTOSKR.EXE",
+		"ReactOS/Web/Afterglow Dusk (dark, smooth).bmp",
+		"Sounds/Chime Long Name.wav",
+		"Documents and Settings/Administrator/Quill Notes.lnk",
+		"Documents and Settings/Administrator/A.SCR",
+	):
+		disk.copy_in(source, name)
+	disk.set_attributes("FREELDR.INI", "+h +s +r")
+	assert "FREELDR.INI" not in disk.list_files()  # the plain listing hides it, which is why the manifest does not use it
+	listings: dict[str, list[str]] = {}
+	for asked, spelled in (
+		("freeldr.ini", "FREELDR.INI"),
+		("reactos/system32/cards.dll", "ReactOS/System32/CARDS.DLL"),
+		("ReactOS/AGEXPLORER.EXE", "ReactOS/agexplorer.exe"),
+		("ReactOS/agntoskr.exe", "ReactOS/AGNTOSKR.EXE"),
+		("reactos/web/afterglow dusk (dark, smooth).bmp", "ReactOS/Web/Afterglow Dusk (dark, smooth).bmp"),
+		("sounds/chime long name.wav", "Sounds/Chime Long Name.wav"),
+		("documents and settings/administrator/quill notes.lnk", "Documents and Settings/Administrator/Quill Notes.lnk"),
+		("Documents and Settings/Administrator/a.scr", "Documents and Settings/Administrator/A.SCR"),
+	):
+		assert payload.resolve_path(disk, asked, listings) == spelled
+		assert disk.read(spelled) == b"x"
+	assert payload.resolve_path(disk, "ReactOS/missing.dll") is None
+	assert payload.resolve_path(disk, "Nowhere/freeldr.ini") is None
+
+
+def test_a_hidden_system_file_in_the_root_is_in_the_manifest(dressed):
+	recipe, work = dressed
+	disk = FatImage(golden_path(recipe, work))
+	source = work / "f"
+	source.write_bytes(b"[FREELOADER]\n")
+	disk.copy_in(source, "freeldr.ini")
+	disk.set_attributes("freeldr.ini", "+h +s +r")
+	patched = work / "ini.bin"
+	patched.write_bytes(b"[FREELOADER]\nafterglow\n")
+	original = patchers.PATCHERS["test.patch"]
+	patchers.PATCHERS["test.patch"] = lambda *args: [
+		*original(*args),
+		PatchedFile("freeldr.ini", patched, "+h +s +r"),
+	]
+	try:
+		_, sidecar = built(recipe, work)
+	finally:
+		patchers.PATCHERS["test.patch"] = original
+	entry = load(sidecar).entry("freeldr.ini")
+	assert entry.kind == "patched" and entry.sha256 == payload.sha256_bytes(b"[FREELOADER]\nafterglow\n")

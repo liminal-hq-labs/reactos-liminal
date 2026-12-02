@@ -86,6 +86,32 @@ def canonical(document: dict) -> bytes:
 	return (json.dumps(document, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
 
 
+def _names_in(disk: FatImage, folder: str, listings: dict[str, list[str]]) -> list[str]:
+	"""The names in a folder as the disk spells them, hidden and system files included (`freeldr.ini` is both)."""
+	key = folder.casefold()
+	if key not in listings:
+		target = f"::/{folder}" if folder else "::/"
+		done = disk.run("mdir", "-a", "-b", target, check=False)
+		prefix = f"::/{folder}/" if folder else "::/"
+		lines = done.stdout.decode(errors="replace").splitlines() if done.returncode == 0 else []
+		names = [line[len(prefix) :].rstrip("/") for line in lines if line.startswith(prefix)]  # a folder is listed with a trailing slash
+		listings[key] = [name for name in names if name and "/" not in name]
+	return listings[key]
+
+
+def resolve_path(disk: FatImage, path: str, listings: dict[str, list[str]] | None = None) -> str | None:
+	"""The path as the disk spells it, found by matching each component against its folder's listing without regard to case, or None
+	when a component is not there."""
+	listings = {} if listings is None else listings
+	found: list[str] = []
+	for part in path.split("/"):
+		match = next((name for name in _names_in(disk, "/".join(found), listings) if name.casefold() == part.casefold()), None)
+		if match is None:
+			return None
+		found.append(match)
+	return "/".join(found)
+
+
 def build_manifest(
 	disk: FatImage,
 	claims: list[Claim],
@@ -104,10 +130,10 @@ def build_manifest(
 		if earlier is not None and earlier.known_sha256 and earlier.source["kind"] == "patcher":
 			superseded.setdefault(key, []).append({"sha256": earlier.known_sha256, "source": earlier.source})
 		latest[key] = claim
-	on_disk = {path.casefold(): path for path in disk.list_files()}
 	files = []
+	listings: dict[str, list[str]] = {}
 	for key, claim in sorted(latest.items()):
-		spelled = on_disk.get(key)
+		spelled = resolve_path(disk, claim.path, listings)
 		if spelled is None:
 			raise PayloadError(f"{claim.path} was written by {claim.source['name']} but is not on the finished image")
 		data = disk.read(spelled)
