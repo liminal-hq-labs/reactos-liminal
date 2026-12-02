@@ -15,7 +15,6 @@
 #
 # Patchers run before the trim so that each one is checked against the stock file, and so that the trim cannot remove what a patcher
 # wrote. A recipe cannot change this order.
-import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,6 +33,7 @@ from .patchers import run_patchers
 from .paths import ensure
 from .recipe import Recipe
 from .rustbuild import BUILT_PREFIX, build_programs, built_file, used_builds
+from .safepaths import StagedOutput, UnsafePathError, copy_sparse, mark_owned_file, reject_golden_alias, validate_output
 from .sounds import describe as describe_sounds
 from .sounds import disk_files
 from .trim import LICENCE_PATHS, SHORTCUTS_SOURCE, TrimReport, apply_profile, build_profile, check_profile, removes
@@ -115,13 +115,11 @@ def plan_image(recipe: Recipe, work: Path, golden: Path | None = None, out: Path
 
 
 def _copy_sparse(source: Path, destination: Path) -> None:
-	destination.unlink(missing_ok=True)
-	done = subprocess.run(
-		["cp", "--sparse=always", "--reflink=auto", str(source), str(destination)], capture_output=True, text=True, check=False
-	)
-	if done.returncode != 0:
-		raise ImageError(f"cannot copy the golden disk: {done.stderr.strip()}")
-	destination.chmod(0o644)
+	"""Copy the golden disk to a staging path that does not exist yet; nothing is unlinked or replaced."""
+	try:
+		copy_sparse(source, destination)
+	except UnsafePathError as error:
+		raise ImageError(str(error)) from error
 
 
 def _wallpaper_file_entry(recipe: Recipe) -> dict | None:
@@ -281,18 +279,40 @@ def build_image(
 	with_settings: bool = True,
 	afterglow_tarball: Path | None = None,
 	accel: str | None = None,
+	overwrite: bool = False,
 ) -> Path:
-	"""Build the image and return its path. The golden disk is never written."""
+	"""Build the image and return its path. The golden disk is never written, and neither is the previous image until the new one is
+	complete: the build runs in a staging folder beside the output and is promoted by one rename."""
 	golden = golden or golden_path(recipe, work)
 	if not golden.is_file():
 		raise ImageError(f"no golden disk at {golden}; run `rl install` first")
 	out = out or work / "images" / f"{recipe.name}.img"
-	if out.resolve() == golden.resolve():
-		raise ImageError("the output must not be the golden disk")
+	check_profile(build_profile(recipe.section("trim", "profile"), recipe.section("trim", "extra")), [])  # before a staging folder exists
+	try:
+		out = validate_output(out, [golden], work, "file", overwrite)
+		with StagedOutput(out, "file") as staged:
+			_build_into(recipe, work, golden, staged.path, with_settings, afterglow_tarball, accel)
+			mark_owned_file(out, work, staged.stage)
+			staged.promote()
+	except UnsafePathError as error:
+		raise ImageError(str(error)) from error
+	log("image", f"promoted {out}")
+	return out
+
+
+def _build_into(
+	recipe: Recipe,
+	work: Path,
+	golden: Path,
+	out: Path,
+	with_settings: bool,
+	afterglow_tarball: Path | None,
+	accel: str | None,
+) -> Path:
+	"""Run the pipeline into `out`, a fresh path in a staging folder."""
 	# Cheap checks first: the trim profile must not reach a licence file.
 	profile = build_profile(recipe.section("trim", "profile"), recipe.section("trim", "extra"))
 	check_profile(profile, [])
-	out.parent.mkdir(parents=True, exist_ok=True)
 	patcher_names = recipe.section("patchers", "list")
 
 	built = build_programs(recipe, work)
@@ -388,5 +408,9 @@ def trim_image(
 	"""Trim a working copy of a disk in place. Refuses a disk in the work directory's golden folder."""
 	if (work / "golden") in image.resolve().parents:
 		raise ImageError("refusing to trim a golden disk; trim a copy (rl image makes one)")
+	try:
+		reject_golden_alias(image, work, "the disk")
+	except UnsafePathError as error:
+		raise ImageError(str(error)) from error
 	profile = build_profile(profile_name or recipe.section("trim", "profile"), recipe.section("trim", "extra"))
 	return apply_profile(FatImage(image), profile, patched_paths or [])

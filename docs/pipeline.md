@@ -78,13 +78,24 @@ The Afterglow source is pinned by commit and by the SHA-256 of the uncompressed 
 
 ## `rl parts`
 
-Zeroes the free clusters of the image's FAT32 partition (deleted files leave their data behind), punches holes with `fallocate --dig-holes` so the image is sparse again, then writes `START-END.img.zst` for every chunk of the disk and `manifest.json`. It works on the working image and refuses a golden disk.
+Zeroes the free clusters of the image's FAT32 partition (deleted files leave their data behind), punches holes with `fallocate --dig-holes` so the image is sparse again, then writes `START-END.img.zst` for every chunk of the disk and `manifest.json`. The input image is not changed: the free clusters are zeroed on a sparse copy (`--zero-in-place` zeroes the image itself, the one destructive option). It refuses a golden disk, including a symlink or hard link to one.
 
 - **Chunk size** is the recipe key `outputs.parts.chunk_size`, a power of two of at least 64 KiB, default 8 MiB; `--chunk-size` overrides it for a measurement. v86 fetches one whole part per read, so a smaller part transfers fewer wasted bytes on a cold read and a larger one needs fewer requests and compresses better. Pick by measurement: the Quill demo used 1 MiB.
 - **Every chunk gets a file,** including all-zero ones (a few bytes each), because v86 asks for any chunk the guest reads. A short last chunk holds only the bytes it covers.
 - **Level** is `outputs.parts.zstd_level` (default 19), run through the `zstd` command with one thread per part and four parts at a time. Parts are identical across runs.
 
 On the compact image: 512 parts, 468 all zero, 48 MB compressed, about 22 seconds. The full image has far fewer all-zero parts and compresses to more.
+
+## Safe outputs
+
+`rl parts` and `rl image` never delete or replace anything until the new output is complete (RL-74).
+
+- **Checked first.** Before any write, the input and output paths are resolved and compared. Refused: the same path; an output that holds the input or sits inside it; the repository; the work directory or a folder that holds it; the golden folder and any disk in it; a symlink or hard link to the input or to a golden disk; an existing folder or file that rl did not make. The chunk size, the tools and `--out` are checked before the image is read or zeroed.
+- **RL-owned.** A folder is rl's when it is empty, holds `.rl-owned`, or holds the `manifest.json` that `rl parts` writes. An image file is rl's when it is in `WORK/images` or has a `NAME.rl-owned` sidecar beside it (`rl image` writes one next to an `--out` elsewhere). `--overwrite` replaces anything else, but never a protected path.
+- **Staged.** The result is built in a sibling `.NAME.rl-stage-XXXX` and promoted by rename only when every step has finished: for `rl image`, after the patchers, trim, files, notices, settings and audit. A lock file `.NAME.rl-lock` holds the pid of the run; a lock whose process is gone is taken over.
+- **Sidecars travel with the image.** `NAME.rl-owned` and the settings record `NAME.settings.json` are written into the staging folder and renamed beside the image right after it; a settings record the new build did not write is removed, because it described the old image.
+- **Recovery.** A file is replaced by one atomic rename. A folder is replaced by two, through `.NAME.rl-previous`; if a run dies between them, the next run puts the previous folder back (or removes the leftover when the new one arrived).
+- **On failure** the previous output is untouched, the staging folder is kept for diagnosis, and the message names it. Remove it with `rm -r` when done.
 
 ## `rl manifest`, `rl summary`, `rl hash`
 
