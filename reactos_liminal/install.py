@@ -27,6 +27,7 @@ from .mtools import FatImage, MtoolsError
 from .paths import REPO, ensure
 from .recipe import Recipe
 from .vm import PrivateVm, VmError, VmSpec, default_accel
+from .vmlock import PathLock
 
 UNATTEND_TEMPLATE = REPO / "guest" / "unattend.inf.in"
 # The files whose contents shape the golden disk, besides the recipe's answers and the ISO's hash.
@@ -157,7 +158,7 @@ def plan_install(recipe: Recipe, work: Path, iso: Path | None = None, accel: str
 		iso_source = f"download {pin['url']} and check both hashes"
 	install = recipe.section("install")
 	install_dir = work / "install"
-	vm = PrivateVm(install_dir)
+	vm = PrivateVm(install_dir / "run-<unique>")  # each real run takes a directory of its own
 	derived = install_dir / "install.iso"
 	plan = InstallPlan(key=key, golden=golden, cached=golden.is_file(), iso_source=iso_source, accel=accel)
 	edits = (
@@ -216,9 +217,18 @@ def _run_stage(vm: PrivateVm, spec: VmSpec, name: str, shots: Path, timeout: int
 			vm.screenshot(shots / f"{count:03d}.png")
 		if now - started > timeout:
 			vm.screenshot(shots / "timeout.png")
-			vm.stop()
+			try:
+				vm.stop()
+			except VmError as error:
+				raise InstallError(
+					f"stage {name} timed out after {timeout}s and the machine would not stop ({error}); see {shots}"
+				) from error
 			raise InstallError(f"stage {name} timed out after {timeout}s; see {shots}")
-	log("install", f"{name}: guest ended after {int(time.monotonic() - started)}s")
+	record = vm.exit_record
+	if record is not None and record.unexpected:
+		raise InstallError(f"stage {name}: QEMU ended unexpectedly ({record.reason}, status {record.status}); see {vm.directory}")
+	reason = record.reason if record is not None else "unknown"
+	log("install", f"{name}: guest ended after {int(time.monotonic() - started)}s ({reason})")
 
 
 def derive_install_cd(recipe: Recipe, iso_path: Path, derived: Path, install_dir: Path, in_place_iso: bool = False) -> None:
@@ -266,7 +276,25 @@ def run_install(
 	in_place_iso: bool = False,
 ) -> Path:
 	"""Install ReactOS 0.4.16 unattended onto a blank disk and return the golden disk's path. A disk for the same input hash is
-	reused unless `force`."""
+	reused unless `force`. One install runs per work directory at a time; a second one is refused, naming the first."""
+	golden = golden_path(recipe, work, in_place_iso)
+	if golden.is_file() and not force:
+		log("install", f"golden disk is current ({golden}); nothing to do")
+		return golden
+	with PathLock(ensure(work, "locks") / "install.lock", f"rl install {recipe.name}"):
+		return _install_locked(recipe, work, iso, force, keep_disk_on_failure, accel, stage_timeout, in_place_iso)
+
+
+def _install_locked(
+	recipe: Recipe,
+	work: Path,
+	iso: Path | None,
+	force: bool,
+	keep_disk_on_failure: bool,
+	accel: str | None,
+	stage_timeout: int | None,
+	in_place_iso: bool,
+) -> Path:
 	golden = golden_path(recipe, work, in_place_iso)
 	if golden.is_file() and not force:
 		log("install", f"golden disk is current ({golden}); nothing to do")
@@ -285,24 +313,25 @@ def run_install(
 	disk.unlink(missing_ok=True)
 	with open(disk, "wb") as blank:
 		blank.truncate(install["disk_size_mb"] * 1024 * 1024)
-	vm = PrivateVm(install_dir)
+	vm = PrivateVm(install_dir).fresh_run()
+	shots = vm.directory / "shots"
 	finished = False
 	try:
 		fat = FatImage(disk)
 		for name, order, _what in STAGES:
 			spec = VmSpec(disk=disk, cdrom=derived, boot_order=order, memory_mb=install["memory_mb"], accel=accel)
-			_run_stage(vm, spec, name, install_dir / "shots" / name, timeout)
+			_run_stage(vm, spec, name, shots / name, timeout)
 			if name == "text":
 				if not fat.exists("ReactOS/system32"):
-					raise InstallError(f"text-mode setup left no ReactOS folder; see {install_dir / 'shots' / 'text'}")
+					raise InstallError(f"text-mode setup left no ReactOS folder; see {shots / 'text'}")
 				fixed = fix_installed_freeldr(fat.read("freeldr.ini"))
-				staged = install_dir / "freeldr.ini"
+				staged = vm.directory / "freeldr.ini"
 				staged.write_bytes(fixed)
 				fat.set_attributes("freeldr.ini", "-r -h -s")
 				fat.copy_in(staged, "freeldr.ini")
 				fat.set_attributes("freeldr.ini", "+h +s")
 		if b"ci: desktop" not in vm.serial_path.read_bytes():
-			raise InstallError(f"the desktop stage did not report; see {install_dir / 'shots' / 'desktop'}")
+			raise InstallError(f"the desktop stage did not report; see {shots / 'desktop'}")
 		if not fat.exists("ReactOS/explorer.exe"):
 			raise InstallError("explorer.exe is missing from the installed disk")
 		disk.replace(golden)
@@ -310,10 +339,13 @@ def run_install(
 	except (VmError, MtoolsError) as error:
 		raise InstallError(str(error)) from error
 	finally:
-		vm.stop()
-		derived.unlink(missing_ok=True)
-		if not finished and not keep_disk_on_failure:
-			disk.unlink(missing_ok=True)
+		try:
+			derived.unlink(missing_ok=True)
+			if not finished and not keep_disk_on_failure:
+				disk.unlink(missing_ok=True)
+		finally:
+			vm.stop()
+	vm.discard()  # a failed run keeps its directory: serial log, screenshots and the last frame
 	allocated_mb = os.stat(golden).st_blocks * 512 // (1024 * 1024)
 	log("install", f"golden disk: {golden} ({allocated_mb} MB allocated); input hash {golden_key(recipe)}")
 	return golden

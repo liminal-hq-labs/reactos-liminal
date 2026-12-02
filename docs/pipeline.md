@@ -22,7 +22,7 @@ The result is `golden/<recipe>-<key>.img` in the work directory. The key hashes 
 
 ### Private machines
 
-Each machine keeps `mon.sock`, `vm.pid`, `vm.log` and `serial.txt` in its own directory under the work directory. It runs headless, has no network, and is stopped through its monitor or its own pid. QEMU is started through a link named `vmbox`, which no tool that kills by process name will match. Screenshots are the monitor's `screendump`, converted to PNG, once a minute during a run; a timed-out stage keeps its last frame.
+Each machine is a foreground child of `rl` in its own process group, and keeps `mon.sock`, `vm.pid`, `vm.json`, `vm.log`, `vm.err` and `serial.txt` in a `run-<time>-<pid>-<token>` directory of its own under the work directory, so two runs never share one; a successful run removes it and a failed one keeps it. It runs headless, has no network, and is stopped through its monitor, then SIGTERM, then SIGKILL, each sent only after `vm.json` is matched: pid, start time, boot id and the socket path on the command line. A pid that fails the match is left alone and a machine still alive after SIGKILL is an error. `vm.json` also records the machine, CPU, QEMU version and how the machine ended (guest shutdown, `rl` stopping it, or a QEMU failure). `rl install` holds `locks/install.lock`, so a second install in the same work directory is refused with the holder's pid and start time. Commas in a disk path are doubled for QEMU; a comma in the machine's own directory is refused. QEMU is started through a link named `vmbox`, which no tool that kills by process name will match. Screenshots are the monitor's `screendump`, converted to PNG, once a minute during a run; a timed-out stage keeps its last frame.
 
 ### Time
 
