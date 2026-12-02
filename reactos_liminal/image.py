@@ -15,7 +15,6 @@
 #
 # Patchers run before the trim so that each one is checked against the stock file, and so that the trim cannot remove what a patcher
 # wrote. A recipe cannot change this order.
-import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -293,8 +292,8 @@ def build_image(
 		out = validate_output(out, [golden], work, "file", overwrite)
 		with StagedOutput(out, "file") as staged:
 			_build_into(recipe, work, golden, staged.path, with_settings, afterglow_tarball, accel)
+			mark_owned_file(out, work, staged.stage)
 			staged.promote()
-		mark_owned_file(out, work)
 	except UnsafePathError as error:
 		raise ImageError(str(error)) from error
 	log("image", f"promoted {out}")

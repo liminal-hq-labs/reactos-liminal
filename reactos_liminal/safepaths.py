@@ -26,6 +26,7 @@ from .paths import DEFAULT_WORK, REPO
 
 MARKER = ".rl-owned"
 PARTS_MANIFEST = "manifest.json"
+SIDECAR_SUFFIXES = (".settings.json",)
 _PARTS_MANIFEST_KEYS = {"image", "size", "chunk", "parts", "sha256"}
 
 
@@ -83,7 +84,7 @@ def is_owned_directory(path: Path) -> bool:
 		manifest = json.loads((path / PARTS_MANIFEST).read_text())
 	except (OSError, ValueError):
 		return False
-	return isinstance(manifest, dict) and _PARTS_MANIFEST_KEYS <= manifest.keys()
+	return isinstance(manifest, dict) and manifest.keys() >= _PARTS_MANIFEST_KEYS
 
 
 def _sidecar(path: Path) -> Path:
@@ -139,7 +140,8 @@ def validate_output(out: Path, inputs: list[Path], work: Path, kind: str, overwr
 							raise UnsafePathError(f"{Path(current) / name} inside the output is a link to the input {source}")
 			if not is_owned_directory(resolved) and not overwrite:
 				raise UnsafePathError(
-					f"{resolved} exists and is not a folder of rl parts (no `{MARKER}` or `{PARTS_MANIFEST}`); pass --overwrite to replace it"
+					f"{resolved} exists and is not a folder of rl parts (no `{MARKER}` or `{PARTS_MANIFEST}`); "
+					"pass --overwrite to replace it"
 				)
 	return resolved
 
@@ -229,11 +231,23 @@ class StagedOutput:
 			os.rename(self.previous, self.out)
 			log("safe", f"restored the previous output {self.out} after an interrupted promotion")
 
+	def _promote_file(self) -> None:
+		"""Replace the file, then carry its sidecars (`NAME.settings.json`, `NAME.rl-owned`) from the staging folder, so they always
+		describe the image beside them. A known sidecar the new build did not write is removed, because it belongs to the old image."""
+		assert self.stage is not None and self.path is not None
+		os.replace(self.path, self.out)
+		carried = sorted(path for path in self.stage.iterdir())
+		for suffix in SIDECAR_SUFFIXES:
+			if self.stage / (self.out.name + suffix) not in carried:
+				self.out.with_name(self.out.name + suffix).unlink(missing_ok=True)
+		for path in carried:
+			os.replace(path, self.out.with_name(path.name))
+		self.stage.rmdir()
+
 	def promote(self) -> None:
 		assert self.stage is not None and self.path is not None
 		if self.kind == "file":
-			os.replace(self.path, self.out)
-			self.stage.rmdir()
+			self._promote_file()
 			return
 		had_previous = self.out.exists()
 		if had_previous:
@@ -248,11 +262,9 @@ class StagedOutput:
 			shutil.rmtree(self.previous, ignore_errors=True)
 
 
-def mark_owned_file(path: Path, work: Path) -> None:
-	"""Leave the sidecar that lets the next run replace this file, unless it is in `WORK/images`, which is owned already."""
-	if _is_within(path.resolve(), (work / "images").resolve()):
+def mark_owned_file(final: Path, work: Path, staging: Path) -> None:
+	"""Write the sidecar that lets the next run replace `final` into its staging folder, so promotion carries it with the image. An
+	image in `WORK/images` is owned already."""
+	if _is_within(final.resolve(), (work / "images").resolve()):
 		return
-	try:
-		_sidecar(path).write_text("written by rl\n")
-	except OSError as error:
-		log("safe", f"could not write {_sidecar(path)}: {error}")
+	(staging / (final.name + MARKER)).write_text("written by rl\n")

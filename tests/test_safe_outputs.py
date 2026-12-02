@@ -425,3 +425,22 @@ def test_an_interrupted_promotion_keeps_the_previous_image(golden, monkeypatch):
 	with pytest.raises(OSError, match="interrupted"):
 		build_image(recipe, work_dir, with_settings=False)
 	assert digest(out) == before
+
+
+def test_promotion_carries_the_settings_record_and_drops_a_stale_one(golden, tmp_path, monkeypatch):
+	recipe, work_dir, _ = golden
+	out = tmp_path / "elsewhere" / "built.img"
+	real = image._build_into
+
+	def with_record(recipe, work, golden_disk, staged_image, *args):
+		result = real(recipe, work, golden_disk, staged_image, *args)
+		staged_image.with_name(staged_image.name + ".settings.json").write_text("{}")
+		return result
+
+	monkeypatch.setattr(image, "_build_into", with_record)
+	build_image(recipe, work_dir, out=out, with_settings=False)
+	record = out.with_name("built.img.settings.json")
+	assert record.read_text() == "{}" and out.with_name(f"built.img{MARKER}").is_file() and leftovers(out.parent) == []
+	monkeypatch.setattr(image, "_build_into", real)
+	build_image(recipe, work_dir, out=out, with_settings=False)
+	assert not record.exists()  # the new image has no record, and the old one described the old image

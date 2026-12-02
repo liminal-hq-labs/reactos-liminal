@@ -32,7 +32,7 @@ from .safepaths import UnsafePathError
 from .settings import SettingsError
 from .trim import TrimError, profile_names
 from .vm import VmError
-from .zerofree import ZeroFreeError, dig_holes, zero_free_clusters
+from .zerofree import ZeroFreeError
 
 DESCRIPTION = """Build Afterglow-dressed ReactOS disk images from a recipe. Unofficial: not made, endorsed or supported by the ReactOS
 project. Large files go in the work directory (--work, $RL_WORK, default ~/.cache/reactos-liminal), never inside the repository."""
@@ -379,7 +379,9 @@ def build_parser() -> argparse.ArgumentParser:
 	sub.add_argument("--afterglow-tarball", metavar="FILE", help="use a local .tar.gz of the pinned Afterglow commit")
 	sub.add_argument("--accel", choices=("kvm", "tcg,thread=multi"), help="QEMU acceleration for the build VM")
 	sub.add_argument(
-		"--overwrite", action="store_true", help="replace an existing --out that rl did not make (never a golden disk or the work directory)"
+		"--overwrite",
+		action="store_true",
+		help="replace an existing --out that rl did not make (never a golden disk or the work directory)",
 	)
 	_add_work(sub)
 	sub.set_defaults(func=_cmd_image)
