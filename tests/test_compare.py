@@ -397,3 +397,17 @@ def test_a_manifest_without_settings_checks_no_registry_values(tmp_path):
 	first = make_disk(tmp_path, "a.img")
 	second = make_disk(tmp_path, "b.img", software=software_hive(afterglow=9))
 	assert compare_images(first, second, load_payload(manifest)).counts["registry values"] == 0
+
+
+def test_hidden_and_system_files_are_part_of_the_path_set(tmp_path):
+	first = make_disk(tmp_path, "a.img")
+	second = make_disk(tmp_path, "b.img")
+	for image in (first, second):
+		FatImage(image).set_attributes("freeldr.ini", "+h +s")
+	hidden = tmp_path / "hidden.txt"
+	hidden.write_bytes(b"x")
+	FatImage(second).copy_in(hidden, "ReactOS/secret.txt")
+	FatImage(second).set_attributes("ReactOS/secret.txt", "+h +s")
+	report = compare_images(first, second)
+	assert [(item.where, item.found) for item in report.mismatches] == [("ReactOS/secret.txt", "only in b")]
+	assert report.counts["paths in a"] == len(FatImage(first).run("mdir", "-a", "-s", "-b", "::/").stdout.decode().splitlines())

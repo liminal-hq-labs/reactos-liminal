@@ -285,6 +285,12 @@ def check_image_usable(image: Path, work: Path, proc: Path = Path("/proc")) -> N
 		)
 
 
+def _list_all(fat: FatImage) -> list[str]:
+	"""Every path on the partition, hidden and system files too (`freeldr.ini` is both), which a plain `mdir` leaves out."""
+	listing = fat.run("mdir", "-a", "-s", "-b", "::/").stdout.decode(errors="replace")
+	return [line[3:] for line in listing.splitlines() if line.startswith("::/")]
+
+
 def _file_digest(fat: FatImage, path: str) -> tuple[str, int] | None:
 	try:
 		data = fat.read(path)
@@ -338,7 +344,7 @@ def compare_images(
 
 	# The paths: every file and folder that is on one disk and not the other, but the allowed ones.
 	try:
-		paths_a, paths_b = set(fat_a.list_files()), set(fat_b.list_files())
+		paths_a, paths_b = set(_list_all(fat_a)), set(_list_all(fat_b))
 	except MtoolsError as error:
 		raise CompareError(f"cannot list an image: {error}") from error
 	by_lower_a = {path.lower(): path for path in paths_a}
