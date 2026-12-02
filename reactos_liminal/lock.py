@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .fetch import sha256_file
 from .install import golden_key, golden_path, render_unattend
+from .isotree import CABINET_WRITER_PIN
 from .recipe import Recipe, is_reg_path, is_remote_build
 from .rustbuild import tar_path
 from .sounds import PINS_FILE as SOUND_PINS_FILE
@@ -90,7 +91,7 @@ def build_lock(recipe: Recipe) -> dict:
 		"schema": LOCK_SCHEMA,
 		"recipe": recipe.name,
 		"inputs": inputs,
-		"iso": dict(recipe.section("iso")),
+		"iso": {**recipe.section("iso"), "cabinet_writer": CABINET_WRITER_PIN},
 		"answers_sha256": _text_sum(render_unattend(recipe)),
 		"trim_lists": trim_lists,
 		"files": files,

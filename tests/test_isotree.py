@@ -2,16 +2,19 @@
 #
 # (c) Copyright 2026 Liminal HQ, Scott Morris
 # SPDX-License-Identifier: Apache-2.0 OR MIT
+import json
 import shutil
+import struct
 import subprocess
+import zlib
 
 import pytest
 from iso_fixtures import FILES, make_tree, stock_sums
 
 from reactos_liminal import isotree
-from reactos_liminal.isobuild import IsoBuildError, detect_writer, read_primary_tree, write_iso
+from reactos_liminal.cabinet_payload import PayloadFile, load_payload, validate
+from reactos_liminal.isobuild import IsoBuildError, check_tree_names, detect_writer, read_primary_tree, write_iso
 from reactos_liminal.isotree import (
-	add_cabinet,
 	apply_install,
 	apply_menu,
 	build_cabinet,
@@ -102,43 +105,240 @@ def test_a_disc_whose_edited_files_are_not_the_stock_ones_is_refused(tmp_path, m
 	assert not (tmp_path / "extracted-again").exists()
 
 
+def test_the_install_cd_and_the_published_disc_differ_only_in_the_answer_files(tmp_path):
+	"""With the second cabinet and every Setup edit on both, the trees still differ in exactly the three answer files."""
+	published = make_tree(tmp_path / "published")
+	install = make_tree(tmp_path / "install")
+	for tree in (published, install):
+		apply_menu(tree)
+		(tree / "i386/agreg.inf").write_bytes(isotree.agreg_inf("cmd.exe /c echo hi"))
+		isotree.add_cabinet_line(tree)
+		isotree.add_hive_inf(tree, verify=False)
+		isotree.remove_source_files(tree, ["wallpaper.bmp"])
+		isotree.edit_shell(tree, [(b"DefaultThemesOff", b"DefaultThemesOff = yes")])
+	apply_install(install, b"[Unattend]\r\nUnattendSetupEnabled = yes\r\n")
+	assert changed_files(published, install) == ["freeldr.ini", "i386/txtsetup.sif", "i386/unattend.inf"]
+	check_no_answers(published)
+
+
+def test_check_no_answers_accepts_shell_edits_and_refuses_the_rest(tmp_path):
+	tree = make_tree(tmp_path)
+	isotree.edit_shell(tree, [(b"DefaultThemesOff", b"DefaultThemesOff = yes")])
+	check_no_answers(tree)
+	path = tree / "i386/unattend.inf"
+	stock = path.read_bytes()
+	path.write_bytes(stock.replace(b"UnattendSetupEnabled = no", b"UnattendSetupEnabled = yes"))
+	with pytest.raises(IsoBuildError, match="not the stock file"):
+		check_no_answers(tree)
+	path.write_bytes(stock + b"[GuiRunOnce]\r\ncmd.exe\r\n")
+	with pytest.raises(IsoBuildError, match="GuiRunOnce"):
+		check_no_answers(tree)
+	path.write_bytes(stock.replace(b";[GuiRunOnce]", b"[GuiRunOnce]"))
+	with pytest.raises(IsoBuildError, match="not the stock file"):
+		check_no_answers(tree)
+
+
+def test_the_new_files_pass_the_freeldr_name_check(tmp_path):
+	tree = make_tree(tmp_path)
+	(tree / "i386/afterglow.cab").write_bytes(b"MSCF")
+	(tree / "i386/afterglow.inf").write_bytes(b"x")
+	(tree / "i386/agreg.inf").write_bytes(b"x")
+	check_tree_names(tree)
+	(tree / "i386" / ("x" * 32)).write_bytes(b"x")
+	with pytest.raises(IsoBuildError, match="too long"):
+		check_tree_names(tree)
+
+
+def test_the_cabinet_line_goes_in_once_after_the_stock_one_and_only_into_a_stock_file(tmp_path):
+	tree = make_tree(tmp_path)
+	isotree.add_cabinet_line(tree)
+	assert b"Cabinet = reactos.cab\r\nCabinet = afterglow.cab\r\n" in (tree / "i386/txtsetup.sif").read_bytes()
+	with pytest.raises(IsoBuildError, match="not the file ReactOS 0.4.16 ships"):
+		isotree.add_cabinet_line(tree)
+	with pytest.raises(IsoBuildError, match="already names"):
+		isotree.add_cabinet_line(tree, verify=False)
+
+
+def test_the_hive_line_goes_at_the_end_of_the_install_section_only(tmp_path):
+	tree = make_tree(tmp_path)
+	isotree.add_hive_inf(tree)
+	text = (tree / "i386/txtsetup.sif").read_bytes().decode()
+	assert text.startswith(
+		"[HiveInfs.Install]\r\n; Called HiveInfs.Fresh\r\nAddReg = caroots.inf,AddReg\r\nAddReg = registry.inf,AddReg\r\n"
+		"AddReg = agreg.inf,AddReg\r\n\r\n[HiveInfs.Upgrade]\r\n"
+	)
+	assert text.count("agreg.inf") == 1
+	with pytest.raises(IsoBuildError, match="already holds"):
+		isotree.add_hive_inf(tree, verify=False)
+	(tree / "i386/txtsetup.sif").write_bytes(b"[Cabinets]\r\n")
+	with pytest.raises(IsoBuildError, match="not the file"):
+		isotree.add_hive_inf(tree)
+	with pytest.raises(IsoBuildError, match="found 0"):
+		isotree.add_hive_inf(tree, verify=False)
+
+
+def test_agreg_inf_is_the_run_once_text_given():
+	assert isotree.agreg_inf('cmd /c "x"') == (
+		b'[Version]\r\nSignature = "$Windows NT$"\r\n\r\n[AddReg]\r\n'
+		b'HKLM,"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce","AfterglowSetup",0x00000000,"cmd /c ""x"""\r\n'
+	)
+	with pytest.raises(IsoBuildError):
+		isotree.agreg_inf("")
+
+
+def test_reactos_inf_entries_are_removed_by_name_and_each_must_be_there_once(tmp_path):
+	tree = make_tree(tmp_path)
+	isotree.remove_source_files(tree, ["Wallpaper.BMP", "calc.exe"])
+	assert (tree / "i386/reactos.inf").read_bytes().decode() == FILES["i386/reactos.inf"].decode().replace("calc.exe=2\r\n", "").replace(
+		"wallpaper.bmp=1\r\n", ""
+	)
+	with pytest.raises(IsoBuildError, match="not the file ReactOS"):
+		isotree.remove_source_files(tree, ["readme.txt"])
+	two = make_tree(tmp_path / "two")
+	path = two / "i386/reactos.inf"
+	path.write_bytes(path.read_bytes().replace(b"calc.exe=2", b"readme.txt=2"))
+	with pytest.raises(IsoBuildError, match="found 2"):
+		isotree.remove_source_files(two, ["readme.txt"], verify=False)
+	isotree.remove_source_files(two, ["readme.txt=2"], verify=False)
+	assert path.read_bytes().count(b"readme.txt") == 1
+	with pytest.raises(IsoBuildError, match="found 0"):
+		isotree.remove_source_files(tree, ["missing.exe"], verify=False)
+	with pytest.raises(IsoBuildError, match="found 0"):
+		isotree.remove_source_files(tree, ["name"], verify=False)  # only [SourceFiles] is searched
+
+
+def test_the_shell_hook_changes_only_the_shell_section(tmp_path):
+	tree = make_tree(tmp_path)
+	isotree.edit_shell(tree, [(b"DefaultThemesOff", b"DefaultThemesOff = yes")])
+	assert (tree / "i386/unattend.inf").read_bytes() == FILES["i386/unattend.inf"].replace(
+		b"DefaultThemesOff = no", b"DefaultThemesOff = yes"
+	)
+	with pytest.raises(IsoBuildError, match="found 0"):
+		isotree.edit_shell(tree, [(b"Nope", b"Nope=1")], verify=False)
+
+
+def test_a_stock_check_of_the_second_cabinet_edits_runs_before_any_edit(tmp_path):
+	tree = make_tree(tmp_path)
+	(tree / "i386/txtsetup.sif").write_bytes(b"[Cabinets]\r\nCabinet = reactos.cab\r\n")
+	with pytest.raises(IsoBuildError, match="not the file"):
+		isotree.apply_second_cabinet(tree, [PayloadFile("\\", "a.txt", b"x")], 0, tmp_path / "s", "cmd")
+	assert not (tree / "i386/afterglow.cab").exists()
+
+
+def test_the_payload_refuses_two_different_files_with_one_name_and_bad_names():
+	validate([PayloadFile("\\Sounds", "a.wav", b"1"), PayloadFile("\\Other", "A.WAV", b"1")])
+	with pytest.raises(IsoBuildError, match="two different files"):
+		validate([PayloadFile("\\Sounds", "a.wav", b"1"), PayloadFile("system32", "a.wav", b"2")])
+	with pytest.raises(IsoBuildError, match="spelled"):
+		validate([PayloadFile("\\Sounds", "a", b"1"), PayloadFile("\\sounds", "b", b"1")])
+	with pytest.raises(IsoBuildError, match="plain file name"):
+		validate([PayloadFile("\\", "../a", b"1")])
+	with pytest.raises(IsoBuildError, match="plain file name"):
+		validate([PayloadFile("\\", "-a", b"1")])
+	with pytest.raises(IsoBuildError, match="no '..'"):
+		validate([PayloadFile("a\\..\\b", "a", b"1")])
+	with pytest.raises(IsoBuildError, match="at least one file"):
+		validate([])
+
+
+def test_a_payload_loads_from_json(tmp_path):
+	(tmp_path / "tune.wav").write_bytes(b"RIFF")
+	(tmp_path / "p.json").write_text(json.dumps({"files": [{"directory": "\\Sounds", "name": "tune.wav", "source": "tune.wav"}]}))
+	assert load_payload(tmp_path / "p.json") == [PayloadFile("\\Sounds", "tune.wav", b"RIFF")]
+	(tmp_path / "bad.json").write_text(json.dumps({"files": [{"name": "x"}]}))
+	with pytest.raises(IsoBuildError, match="needs"):
+		load_payload(tmp_path / "bad.json")
+
+
 needs_cab = pytest.mark.skipif(shutil.which("gcab") is None, reason="needs gcab")
+
+PAYLOAD = [
+	PayloadFile("\\Sounds", "tune.wav", bytes(range(256)) * 600),
+	PayloadFile("\\LICENSES", "COPYING.txt", b"licence text\r\n"),
+	PayloadFile("system32", "My File.dll", b"MZ" + b"abcdefgh" * 30000),
+	PayloadFile("\\Sounds", "My File.dll", b"MZ" + b"abcdefgh" * 30000),
+	PayloadFile("system32", "a.dll", b"MZ" * 50),
+]
+LISTING = (
+	b'[Version]\r\nSignature = "$Windows NT$"\r\n\r\n[Directories]\r\n1 = "\\LICENSES"\r\n2 = "\\Sounds"\r\n3 = system32\r\n\r\n'
+	b'[SourceFiles]\r\na.dll=3\r\nCOPYING.txt=1\r\n"My File.dll"=2\r\n"My File.dll"=3\r\ntune.wav=2\r\n'
+)
+
+
+def cabinet_blocks(cabinet: bytes) -> list[bytes]:
+	"""Each MSZIP block's data, inflated with a fresh decoder and no history."""
+	signature, _, size, _, _, _, _, _, folders, files, flags, _, _ = struct.unpack("<4sIIIIIBBHHHHH", cabinet[:36])
+	assert signature == b"MSCF" and size == len(cabinet) and folders == 1 and files > 0 and flags == 0
+	data_offset, block_count, method = struct.unpack("<IHH", cabinet[36:44])
+	assert method == 1  # MSZIP
+	blocks = []
+	position = data_offset
+	for _ in range(block_count):
+		_, compressed, uncompressed = struct.unpack("<IHH", cabinet[position : position + 8])
+		payload = cabinet[position + 8 : position + 8 + compressed]
+		assert payload[:2] == b"CK"
+		inflated = zlib.decompressobj(-15).decompress(payload[2:])
+		assert len(inflated) == uncompressed
+		blocks.append(inflated)
+		position += 8 + compressed
+	assert position == len(cabinet)
+	return blocks
 
 
 @needs_cab
-def test_the_second_cabinet_lists_its_files_and_is_the_same_each_time(tmp_path):
-	files = {"readme.txt": b"from the second cabinet\r\n", "a.dll": b"MZ" * 50}
-	first = build_cabinet(files, 1756425600, tmp_path / "one")
-	second = build_cabinet(files, 1756425600, tmp_path / "two")
-	assert first == second
-	cabinet, listing = first
+def test_the_second_cabinet_lists_every_directory_and_one_source_under_several_ids(tmp_path):
+	cabinet, listing = build_cabinet(PAYLOAD, 1756425600, tmp_path / "one")
 	assert cabinet[:4] == b"MSCF"
-	assert (
-		listing
-		== b'[Version]\r\nSignature = "$Windows NT$"\r\n\r\n[Directories]\r\n1 = "\\"\r\n\r\n[SourceFiles]\r\na.dll=1\r\nreadme.txt=1\r\n'
-	)
+	assert listing == LISTING
+
+
+@needs_cab
+def test_the_cabinet_holds_each_file_once_and_its_blocks_inflate_alone(tmp_path):
+	cabinet, _ = build_cabinet(PAYLOAD, 1756425600, tmp_path / "one")
+	blocks = cabinet_blocks(cabinet)
+	assert len(blocks) > 1  # the payload spans several 32 KiB blocks
+	unique = {entry.name: entry.data for entry in PAYLOAD}
+	assert b"".join(blocks) == b"".join(unique[name] for name in sorted(unique, key=str.casefold))
 	if shutil.which("cabextract"):
 		(tmp_path / "cab").write_bytes(cabinet)
 		listed = subprocess.run(["cabextract", "-l", str(tmp_path / "cab")], capture_output=True, text=True, check=True).stdout
-		assert "readme.txt" in listed and "a.dll" in listed
+		names = sorted(
+			line.split("|")[-1].strip() for line in listed.splitlines() if line.count("|") == 2 and line.split("|")[-1].strip() != "Name"
+		)
+		assert names == sorted(unique)
+
+
+@needs_cab
+def test_the_cabinet_is_the_same_each_time(tmp_path):
+	if isotree.cabinet_writer_identity() != isotree.CABINET_WRITER_PIN:
+		pytest.skip(f"needs the pinned {isotree.CABINET_WRITER_PIN}; {isotree.cabinet_writer_identity()} is installed")
+	assert build_cabinet(PAYLOAD, 1756425600, tmp_path / "one") == build_cabinet(PAYLOAD, 1756425600, tmp_path / "two")
+
+
+@needs_cab
+def test_a_cabinet_refuses_two_different_files_of_one_name(tmp_path):
+	with pytest.raises(IsoBuildError, match="two different files"):
+		build_cabinet([PayloadFile("a", "x", b"1"), PayloadFile("b", "x", b"2")], 0, tmp_path)
 
 
 @needs_cab
 def test_the_cabinet_goes_on_the_disc_after_the_stock_one(tmp_path):
 	tree = make_tree(tmp_path)
 	before = (tree / "i386" / "reactos.cab").read_bytes()
-	add_cabinet(tree, {"readme.txt": b"x"}, 0, tmp_path / "scratch")
+	isotree.apply_second_cabinet(tree, PAYLOAD, 0, tmp_path / "scratch", "cmd.exe /c echo hi")
 	text = (tree / "i386/txtsetup.sif").read_bytes().decode()
 	assert "Cabinet = reactos.cab\r\nCabinet = afterglow.cab\r\n" in text
-	assert (tree / "i386/afterglow.cab").is_file() and (tree / "i386/afterglow.inf").is_file()
+	assert "AddReg = registry.inf,AddReg\r\nAddReg = agreg.inf,AddReg\r\n" in text
+	assert (tree / "i386/afterglow.cab").is_file() and (tree / "i386/afterglow.inf").read_bytes() == LISTING
+	assert b"RunOnce" in (tree / "i386/agreg.inf").read_bytes()
 	assert (tree / "i386/reactos.cab").read_bytes() == before == FILES["i386/reactos.cab"]
+	check_tree_names(tree)
 
 
-def test_a_cabinet_needs_files(tmp_path):
-	if shutil.which("gcab") is None:
-		pytest.skip("needs gcab")
-	with pytest.raises(IsoBuildError, match="at least one file"):
-		build_cabinet({}, 0, tmp_path)
+def test_the_pinned_cabinet_writer_is_reported():
+	assert isotree.CABINET_WRITER_PIN == "gcab 1.6"
+	if shutil.which("gcab"):
+		assert isotree.cabinet_writer_identity().startswith("gcab ")
 
 
 def test_the_install_disc_boots_the_new_names_and_the_answers_are_on_it(tmp_path):

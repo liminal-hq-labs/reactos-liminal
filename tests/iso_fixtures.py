@@ -15,9 +15,18 @@ FREELDR = (
 	'LiveImg_RamDisk="ReactOS Live Environment - RamDisk"\r\n'
 )
 TXTSETUP = (
+	"[HiveInfs.Install]\r\n; Called HiveInfs.Fresh\r\nAddReg = caroots.inf,AddReg\r\nAddReg = registry.inf,AddReg\r\n\r\n"
+	"[HiveInfs.Upgrade]\r\nDelReg = registry.inf,DelReg\r\nAddReg = registry.inf,AddReg\r\n\r\n"
 	'[Cabinets]\r\nCabinet = reactos.cab\r\n\r\n[SetupData]\r\nSetupDebugOptions = "/DEBUG /KDSERIAL /DEBUGPORT=COM1 /FIRSTCHANCE"\r\n'
 )
-UNATTEND = "[Unattend]\r\nUnattendSetupEnabled = no\r\n"
+UNATTEND = (
+	'[Unattend]\r\nSignature = "$ReactOS$"\r\n\r\nUnattendSetupEnabled = no\r\n\r\n;[GuiRunOnce]\r\n;cmd.exe\r\n\r\n'
+	'[Shell]\r\nDefaultThemesOff = no\r\nCustomDefaultThemeFile = "x.msstyles"\r\n'
+)
+REACTOS_INF = (
+	'[Version]\r\nSignature = "$Windows NT$"\r\n\r\n[Directories]\r\n1 = "\\"\r\n2 = system32\r\n\r\n'
+	'[SourceFiles]\r\nreadme.txt=1\r\ncalc.exe=2\r\nwallpaper.bmp=1\r\n\r\n[Strings]\r\nname = "x"\r\n'
+)
 LONG_NAME = "x86_microsoft.windows.common-controls_6595b64144ccf1df_5.82.2600.2982_none_deadbeef"
 
 FILES = {
@@ -28,6 +37,7 @@ FILES = {
 	"freeldr.ini": FREELDR.encode(),
 	"i386/txtsetup.sif": TXTSETUP.encode(),
 	"i386/unattend.inf": UNATTEND.encode(),
+	"i386/reactos.inf": REACTOS_INF.encode(),
 	"i386/reactos.cab": b"MSCF" + b"cabinet" * 400,
 	"reactos/system32/config/system": b"hive" * 100,
 	"reactos/system32/ntoskrnl.exe": b"MZ" * 300,
@@ -49,8 +59,11 @@ def make_tree(root: Path) -> Path:
 
 
 def stock_sums() -> dict[str, str]:
-	"""The sums of the synthetic files the edits guard, to stand in for the real disc's."""
-	return {name: hashlib.sha256(FILES[name]).hexdigest() for name in isotree.STOCK_SUMS}
+	"""The sums of the synthetic files the edits guard (and of the synthetic `[Unattend]` section), to stand in for the real disc's."""
+	sums = {name: hashlib.sha256(FILES[name]).hexdigest() for name in isotree.STOCK_SUMS if name != isotree.UNATTEND_SECTION}
+	data = UNATTEND.encode()
+	sums[isotree.UNATTEND_SECTION] = hashlib.sha256(data[: data.index(b"[Shell]")]).hexdigest()
+	return sums
 
 
 def have_writer() -> bool:
