@@ -1,0 +1,264 @@
+{
+	"about": "The 16 text-mode colours of ReactOS 0.4.16 Setup (usetup, on the blue.sys console driver), as Afterglow's. Index is the VGA attribute index Setup writes: 0 black, 1 blue (its background), 4 red, 7 grey (its text and bars), 14 yellow (its progress bar), 15 white (its highlights). rgb is the design colour; the VGA DAC keeps the top six bits of each channel, so dac is rgb >> 2 and shown is what the screen displays, (dac << 2) | (3 if dac is odd else 0). The patcher writes dac << 2 into blue.sys, which shifts it back down. contrast lists each foreground and background pair Setup draws with the least WCAG ratio the shown colours must keep. Swap a colour by editing its rgb, dac and shown together (the tests check they agree) and updating RESULT_SHA256 in patch_textmode.py.",
+	"entries": [
+		{
+			"index": 0,
+			"name": "black",
+			"role": "ink: dark text on the cream bars; the screen before Setup draws",
+			"rgb": "#090e2a",
+			"dac": [
+				2,
+				3,
+				10
+			],
+			"shown": "#080f28",
+			"source": "desktop/boot/palette.json entry 0, the backdrop navy"
+		},
+		{
+			"index": 1,
+			"name": "blue",
+			"role": "Setup's background",
+			"rgb": "#121741",
+			"dac": [
+				4,
+				5,
+				16
+			],
+			"shown": "#101740",
+			"source": "desktop/boot/palette.json entry 2, night"
+		},
+		{
+			"index": 2,
+			"name": "green",
+			"role": "not used by Setup; Afterglow Ember green",
+			"rgb": "#a6c96a",
+			"dac": [
+				41,
+				50,
+				26
+			],
+			"shown": "#a7c868",
+			"source": "desktop/style/agconsole.py (Ember)"
+		},
+		{
+			"index": 3,
+			"name": "cyan",
+			"role": "not used by Setup; Afterglow Ember cyan",
+			"rgb": "#5cc1b8",
+			"dac": [
+				23,
+				48,
+				46
+			],
+			"shown": "#5fc0b8",
+			"source": "desktop/style/agconsole.py (Ember)"
+		},
+		{
+			"index": 4,
+			"name": "red",
+			"role": "error text and the reboot countdown bar; ember red dark enough for 4.5:1 on cream and 3:1 on the navy",
+			"rgb": "#c63a30",
+			"dac": [
+				49,
+				14,
+				12
+			],
+			"shown": "#c73830",
+			"source": "derived from desktop/style/agconsole.py (Ember) red (#ee5f5b), darkened until both contrasts held at 6 bits"
+		},
+		{
+			"index": 5,
+			"name": "magenta",
+			"role": "not used by Setup; Afterglow Ember magenta",
+			"rgb": "#d278b5",
+			"dac": [
+				52,
+				30,
+				45
+			],
+			"shown": "#d078b7",
+			"source": "desktop/style/agconsole.py (Ember)"
+		},
+		{
+			"index": 6,
+			"name": "brown",
+			"role": "not used by Setup; deep gold",
+			"rgb": "#b8893a",
+			"dac": [
+				46,
+				34,
+				14
+			],
+			"shown": "#b88838",
+			"source": "desktop/boot/palette.json entry 11"
+		},
+		{
+			"index": 7,
+			"name": "light grey",
+			"role": "body text, and the background of the status bar and menu bars: cream",
+			"rgb": "#fff3de",
+			"dac": [
+				63,
+				60,
+				55
+			],
+			"shown": "#fff0df",
+			"source": "desktop/boot/palette.json entry 15"
+		},
+		{
+			"index": 8,
+			"name": "dark grey",
+			"role": "not used by Setup; the rose of the inner sky arc",
+			"rgb": "#7a4562",
+			"dac": [
+				30,
+				17,
+				24
+			],
+			"shown": "#784760",
+			"source": "desktop/boot/palette.json entry 10"
+		},
+		{
+			"index": 9,
+			"name": "light blue",
+			"role": "not used by Setup; Afterglow Ember blue, light",
+			"rgb": "#a8b8f4",
+			"dac": [
+				42,
+				46,
+				61
+			],
+			"shown": "#a8b8f7",
+			"source": "desktop/style/agconsole.py (Ember)"
+		},
+		{
+			"index": 10,
+			"name": "light green",
+			"role": "not used by Setup; Afterglow Ember green, light",
+			"rgb": "#c8e592",
+			"dac": [
+				50,
+				57,
+				36
+			],
+			"shown": "#c8e790",
+			"source": "desktop/style/agconsole.py (Ember)"
+		},
+		{
+			"index": 11,
+			"name": "light cyan",
+			"role": "not used by Setup; Afterglow Ember cyan, light",
+			"rgb": "#92e0d8",
+			"dac": [
+				36,
+				56,
+				54
+			],
+			"shown": "#90e0d8",
+			"source": "desktop/style/agconsole.py (Ember)"
+		},
+		{
+			"index": 12,
+			"name": "light red",
+			"role": "not used by Setup; Afterglow Ember red, light",
+			"rgb": "#ff9a94",
+			"dac": [
+				63,
+				38,
+				37
+			],
+			"shown": "#ff9897",
+			"source": "desktop/style/agconsole.py (Ember)"
+		},
+		{
+			"index": 13,
+			"name": "light magenta",
+			"role": "not used by Setup; Afterglow Ember magenta, light",
+			"rgb": "#ec9fd2",
+			"dac": [
+				59,
+				39,
+				52
+			],
+			"shown": "#ef9fd0",
+			"source": "desktop/style/agconsole.py (Ember)"
+		},
+		{
+			"index": 14,
+			"name": "yellow",
+			"role": "progress bar fill: gold",
+			"rgb": "#e89930",
+			"dac": [
+				58,
+				38,
+				12
+			],
+			"shown": "#e89830",
+			"source": "desktop/boot/palette.json entry 12"
+		},
+		{
+			"index": 15,
+			"name": "white",
+			"role": "highlighted text: bright gold, so it stands out from the cream body text",
+			"rgb": "#ffaa40",
+			"dac": [
+				63,
+				42,
+				16
+			],
+			"shown": "#ffa840",
+			"source": "desktop/boot/palette.json entry 13"
+		}
+	],
+	"contrast": [
+		{
+			"use": "body text",
+			"foreground": "light grey",
+			"background": "blue",
+			"minimum": 4.5,
+			"note": "white on blue: every screen's text"
+		},
+		{
+			"use": "highlighted text",
+			"foreground": "white",
+			"background": "blue",
+			"minimum": 4.5,
+			"note": "bright white on blue (menu highlights, headings)"
+		},
+		{
+			"use": "status bar",
+			"foreground": "black",
+			"background": "light grey",
+			"minimum": 4.5,
+			"note": "black on the bottom status bar and menu selection bars"
+		},
+		{
+			"use": "bar label",
+			"foreground": "blue",
+			"background": "light grey",
+			"minimum": 4.5,
+			"note": "blue on white: boxes and the key hints"
+		},
+		{
+			"use": "error on a box",
+			"foreground": "red",
+			"background": "light grey",
+			"minimum": 4.5,
+			"note": "red on white: message boxes' text"
+		},
+		{
+			"use": "progress bar",
+			"foreground": "yellow",
+			"background": "blue",
+			"minimum": 3.0,
+			"note": "the progress bars' fill"
+		},
+		{
+			"use": "reboot countdown bar",
+			"foreground": "red",
+			"background": "blue",
+			"minimum": 3.0,
+			"note": "the reboot countdown bar's fill"
+		}
+	]
+}

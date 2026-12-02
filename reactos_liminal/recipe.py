@@ -48,6 +48,7 @@ PATCHERS = (
 	"afterglow.toolbar-bitmaps",
 	"afterglow.dialog-bitmaps",
 	"afterglow.colours",
+	"afterglow.textmode",
 	"afterglow.boot",
 )
 REG_FILES = (

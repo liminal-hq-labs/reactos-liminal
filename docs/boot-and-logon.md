@@ -37,6 +37,18 @@ The kernel's boot screen is FreeLoader's menu, then the kernel's own logo at 640
 
 **Two freeldr.ini files.** The install CD's menu (the installer's) is written while the golden disk is made (`rl install` rebuilds the disc from its tree) and is not touched here; this patcher edits the one on the installed disk. The patcher accepts only the file an unattended install leaves (after `rl install` puts back `DefaultOS=ReactOS` and `TimeOut=3`).
 
+## Text-mode Setup colours: `afterglow.textmode`
+
+Text-mode Setup (`usetup`, shipped on the disc as `smss.exe`) names its colours as VGA text attribute indexes: a blue background (1), grey text (7), a white status bar and menu bars (7), bright white highlights (15), a yellow progress bar (14) and red for errors (4). What those look like is set by the console driver `blue.sys`, which programs the VGA palette from a built-in 16-entry table. The patcher writes Afterglow's palette over that table in a copy of `blue.sys`, in place at the same size, and recomputes the PE checksum. Decisions: RL-77 to RL-77.3 in [decisions.md](decisions.md).
+
+The driver writes only DAC entries 0 to 15, but stock attribute registers send index 6 to entry 0x14 and indexes 8 to 15 to entries 0x38 to 0x3F. The patcher also sets those nine registers to 0x06 and 0x08 to 0x0F, so every index shows its own colour. The stock file must be the exact 0.4.16 `blue.sys` (SHA-256 `cd5431d0…`), both tables must occur once in it, and the result must match the sum pinned in the code. The file on the disc (both copies) and the installed copy are the same bytes.
+
+The palette is `reactos_liminal/textmode_palette.json`: navy background, cream text and bars, gold progress, a brighter gold highlight, ember red for errors, and Afterglow's Ember hues for the colours Setup does not draw. Each entry records its source, its 8-bit design colour, the six-bit DAC value and the colour the screen shows. The tests compute the contrast of each pair Setup draws from the shown colours: 4.5:1 for text and 3:1 for the progress bars.
+
+**Limits.** 16 colours, six bits per channel, so each channel shows as `(value >> 2) << 2` with the low two bits set when the six-bit value is odd. No glyph, string or layout changes, and the CP437 box characters are ReactOS's. Rendering is not checked in this change; the screenshot guard for it is a separate package.
+
+**Off switch.** Leave `afterglow.textmode` out of the recipe's `patchers.list` (it is not in the base recipes yet): the stock blue returns.
+
 ## The boot guard
 
 `tests/test_boot_qemu.py` (`pytest -m qemu`, never in CI) boots a built image in a private QEMU and takes `screendump` frames of the boot menu, the kernel logo, the start of the desktop and the logon screen:
