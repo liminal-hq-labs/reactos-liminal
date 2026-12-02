@@ -7,7 +7,12 @@ import re
 import subprocess
 from pathlib import Path
 
+from .fatcheck import FatCheckError, check_not_running, validate_image
+
 PARTITION_OFFSET = 1048576  # the install puts the one partition at 1 MiB
+
+
+MUTATING_TOOLS = frozenset({"mcopy", "mmd", "mdel", "mdeltree", "mattrib", "mmove", "mren", "mlabel", "mformat"})
 
 
 class MtoolsError(Exception):
@@ -20,11 +25,31 @@ class FatImage:
 	def __init__(self, image: Path, offset: int = PARTITION_OFFSET):
 		self.image = Path(image)
 		self.spec = f"{self.image}@@{offset}"
+		self.offset = offset
 		self.env = dict(os.environ, MTOOLS_SKIP_CHECK="1")
+		self._validated = False
+
+	def validate(self) -> None:
+		"""Check the image and the partition offset against the MBR and the FAT32 geometry, once. `MTOOLS_SKIP_CHECK` only turns off
+		mtools' own geometry comparison, which is why this runs first."""
+		if self._validated:
+			return
+		try:
+			validate_image(self.image, self.offset)
+		except FatCheckError as error:
+			raise MtoolsError(f"{self.image}: {error}") from error
+		self._validated = True
 
 	def run(self, tool: str, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+		self.validate()
+		if tool in MUTATING_TOOLS:
+			try:
+				check_not_running(self.image)
+			except FatCheckError as error:
+				raise MtoolsError(f"{self.image}: {error}") from error
 		# mtools asks its questions (a read-only file, a folder that exists) on /dev/tty, not on stdin, and the output is captured, so
 		# from a shell it would wait for an answer nobody can see. A new session has no controlling terminal, so it cannot ask.
+		size_before = self.image.stat().st_size
 		done = subprocess.run(
 			[tool, "-i", self.spec, *args],
 			capture_output=True,
@@ -33,6 +58,8 @@ class FatImage:
 			env=self.env,
 			check=False,
 		)
+		if tool in MUTATING_TOOLS and self.image.stat().st_size != size_before:
+			raise MtoolsError(f"{tool} changed the size of {self.image} from {size_before} to {self.image.stat().st_size} bytes")
 		if check and done.returncode != 0:
 			message = (done.stderr or done.stdout).decode(errors="replace").strip()
 			raise MtoolsError(f"{tool} {' '.join(args)}: {message}")
