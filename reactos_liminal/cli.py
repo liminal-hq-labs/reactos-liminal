@@ -10,14 +10,14 @@ from pathlib import Path
 
 from . import __version__, doctor
 from . import sounds as sounds_module
-from .afterglow import fetch_afterglow
+from .afterglow import fetch_afterglow, prepare_afterglow
 from .audit import audit_for_recipe, audit_image
 from .compare import add_compare_parser
 from .fetch import FetchError, fetch_iso
 from .hashing import SumsError, check_sums, sums_text
 from .image import ImageError, build_image, plan_image, trim_image
-from .install import InstallError, plan_install, run_install
-from .iso import IsoError, build_iso
+from .install import InstallError, golden_path, plan_install, run_install
+from .iso import IsoError, build_iso, load_image_manifest, stock_menus_from_golden
 from .isobuild import IsoBuildError
 from .licences import LicenceError, licences_page
 from .lock import REQUIRABLE, LockError, cache_keys, failures, verify, write_lock
@@ -115,8 +115,31 @@ def _cmd_iso(args: argparse.Namespace) -> int:
 	recipe = load(args.recipe)
 	work = resolve_work(args.work)
 	image = Path(args.image) if args.image else work / "images" / f"{recipe.name}.img"
-	out = Path(args.out) if args.out else work / "dist" / f"{recipe.name}-remaster.iso"
-	print(build_iso(recipe, work, image, out, Path(args.iso) if args.iso else None))
+	if args.out:
+		out = Path(args.out)
+	elif args.install_cd:
+		out = work / "iso" / f"{recipe.name}-install-cd.iso"
+	else:
+		out = work / "dist" / f"{recipe.name}-remaster.iso"
+	load_image_manifest(recipe, image)  # refuse an image without its manifest before the slow steps
+	afterglow_files = None
+	if "afterglow" in recipe.data["inputs"]:
+		tree = fetch_afterglow(recipe, work, Path(args.afterglow_tarball) if args.afterglow_tarball else None)
+		afterglow_files = prepare_afterglow(recipe, work, tree)
+	golden = Path(args.golden) if args.golden else golden_path(recipe, work)
+	menus = stock_menus_from_golden(golden)
+	print(
+		build_iso(
+			recipe,
+			work,
+			image,
+			out,
+			Path(args.iso) if args.iso else None,
+			install_cd=args.install_cd,
+			afterglow_files=afterglow_files,
+			stock_menus=menus,
+		)
+	)
 	return 0
 
 
@@ -423,12 +446,24 @@ def build_parser() -> argparse.ArgumentParser:
 	sub.set_defaults(func=_cmd_licences)
 
 	sub = commands.add_parser(
-		"iso", help="write the remastered install ISO: the official ISO rebuilt with the Afterglow menu and the image's notices"
+		"iso",
+		help="assemble the Afterglow ISO from the official ISO and the finished image (`rl image` first)",
 	)
 	sub.add_argument("recipe", help="recipe TOML file")
-	sub.add_argument("--image", metavar="FILE", help="the finished image (default: WORK/images/NAME.img)")
-	sub.add_argument("--out", metavar="FILE", help="the ISO to write (default: WORK/dist/NAME-remaster.iso)")
+	sub.add_argument("--image", metavar="FILE", help="the finished image and, beside it, its .payload.json (default: WORK/images/NAME.img)")
+	sub.add_argument(
+		"--out", metavar="FILE", help="the ISO to write (default: WORK/dist/NAME-remaster.iso, or WORK/iso/NAME-install-cd.iso)"
+	)
 	sub.add_argument("--iso", metavar="FILE", help="the official ISO (default: the one `rl fetch` kept; checked against the pin)")
+	sub.add_argument(
+		"--install-cd",
+		action="store_true",
+		help="write the test install CD instead: the same disc plus the unattended answers; it stays in the work folder",
+	)
+	sub.add_argument("--golden", metavar="FILE", help="the golden disk the stock boot menu is read from (default: the recipe's)")
+	sub.add_argument(
+		"--afterglow-tarball", metavar="FILE", help="use a local .tar.gz of the pinned Afterglow commit (checked against the pin)"
+	)
 	_add_work(sub)
 	sub.set_defaults(func=_cmd_iso)
 

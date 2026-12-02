@@ -59,6 +59,7 @@ def test_the_manifest_lists_outputs_and_pins(base_recipe_path, dist):
 		"afterglow.toolbar-bitmaps",
 		"afterglow.dialog-bitmaps",
 		"afterglow.colours",
+		"afterglow.textmode",
 		"afterglow.boot",
 	]
 	assert (

@@ -42,7 +42,7 @@ TOOLS = (
 		required=False,
 		version_args=("-version",),
 	),
-	Tool("gcab", "writes the extra Setup cabinet on the remastered ISO", required=False),
+	Tool("gcab", "writes the extra Setup cabinet on the remastered ISO (`rl iso` needs it)", required=False),
 	Tool("cabextract", "checks the extra Setup cabinet", required=False),
 	Tool("zstd", "compresses the v86 disk parts and state"),
 	Tool("fallocate", "punches holes in the finished image so it is sparse", required=False),

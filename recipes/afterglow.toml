@@ -35,11 +35,15 @@ apply_reg = "desktop/install/afterglow-original.reg"
 wallpaper = "dusk-dark-smooth"
 wallpaper_sha256 = "71cdfd787f10cc1e1dbf361920857073914769899ba6b6c1a569909a063c825d"
 
-# The ISO writer. The disc's bytes depend on it, so the lock records it and a build with another writer is reported.
+# The ISO writer. The disc's bytes depend on it, so the lock records it and a build with another writer is reported. `volume` is the
+# remastered ISO's label. `live_wallpapers` puts the Afterglow scenes in the live environment's wallpaper folder (false leaves the stock
+# set there). `setup_theme` is the visual style the installed system starts with: "afterglow", or "stock" for ReactOS's own.
 [iso]
 writer = "genisoimage 1.1.11"
-volume = "ReactOS"
+volume = "Afterglow"
 epoch = 1756425600
+live_wallpapers = true
+setup_theme = "afterglow"
 
 # The unattended answers. Neutral names; a consumer recipe sets its own.
 [install]
@@ -87,7 +91,7 @@ profile = "none"
 # afterglow-logon registry file above selects it (delete that one value for the stock logon). The icon patchers put the Afterglow icon set in copies of shell32.dll,
 # the Control Panel applets and the programs (including agexplorer.exe and agmsgina.dll, on top of the copies the Start and logon patchers made, so those are listed
 # first), and write the Explorer toolbar cells in place; the dialog bitmaps patch writes the About, Log Off and Shut Down art last. The colours patch puts the Afterglow desktop colours in the colour table of win32k.sys, so the screen is never ReactOS's blue before the logon (RL-57). Patchers leave alone a file the
-# trim removes (RL-53.3). The boot patch writes agntoskr.exe with
+# trim removes (RL-53.3). The text-mode patch retints text-mode Setup's blue.sys with the Afterglow palette (the disc's two copies get the same file). The boot patch writes agntoskr.exe with
 # the Afterglow boot logo and a boot menu whose first entry, "ReactOS (Afterglow)", starts it; the stock entry stays as the fallback.
 [patchers]
 list = [
@@ -102,6 +106,7 @@ list = [
 	"afterglow.toolbar-bitmaps",
 	"afterglow.dialog-bitmaps",
 	"afterglow.colours",
+	"afterglow.textmode",
 	"afterglow.boot",
 ]
 

@@ -98,6 +98,38 @@ def test_two_builds_of_the_real_disc_are_the_same(official, published, tmp_path)
 		remove_tree(tree)
 
 
+@pytest.mark.slow
+def test_the_assembly_edits_hold_on_the_real_disc(official, tmp_path):
+	"""The guards the assembly relies on are met by the real 0.4.16 disc: the wallpaper folder id, the stock wallpapers' entries in
+	`reactos.inf`, the `[Shell]` line, the live files `apply_live` starts from, and both `blue.sys` files patching to one result."""
+	import hashlib
+
+	from reactos_liminal import isolive, patch_textmode
+	from reactos_liminal.iso import directory_id
+	from reactos_liminal.isotree import apply_live_kernel, edit_shell, remove_source_files
+
+	tree = tmp_path / "tree"
+	stock_tree(official, tree)
+	try:
+		folder = directory_id(tree, "Web\\Wallpaper")
+		wallpapers = sorted(path.name for path in (tree / "reactos" / "Web" / "Wallpaper").iterdir())
+		assert len(wallpapers) == 13
+		remove_source_files(tree, [f"{name}={folder}" for name in wallpapers])
+		inf = (tree / "i386" / "reactos.inf").read_text(errors="replace")
+		assert all(f"{name}={folder}" not in inf for name in wallpapers)
+		edit_shell(tree, [(isolive.THEME_KEY, isolive.AFTERGLOW_THEME_LINE)])
+		apply_menu(tree)
+		apply_live_kernel(tree, b"MZ" + bytes(64))
+		check_no_answers(tree)
+		for name, expected in isolive.LIVE_STOCK_SUMS.items():
+			assert hashlib.sha256((tree / name).read_bytes()).hexdigest() == expected
+		for name in patch_textmode.DISC_PATHS:
+			patched = patch_textmode.patch_blue((tree / name).read_bytes())
+			assert hashlib.sha256(patched).hexdigest() == patch_textmode.RESULT_SHA256
+	finally:
+		remove_tree(tree)
+
+
 @pytest.mark.qemu
 @pytest.mark.skipif(shutil.which("qemu-system-i386") is None or not os.access("/dev/kvm", os.W_OK), reason="needs QEMU with KVM")
 def test_the_remastered_disc_boots_to_the_menu_and_the_live_environment(published, tmp_path):

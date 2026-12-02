@@ -413,6 +413,8 @@ SCHEMA: dict[str, Any] = {
 		"volume": (_volume, "ReactOS"),
 		"epoch": (_int(0, 4_102_444_800), ISO_EPOCH),
 		"exclude_reg": (_reg_names, ["ac97-preinstall", "ac97-volume-control"]),
+		"live_wallpapers": (_bool, True),
+		"setup_theme": (_choice("afterglow", "stock"), "afterglow"),
 	},
 	"settings": {
 		"display_width": (_int(640, 4096), 1024),

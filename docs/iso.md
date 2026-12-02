@@ -1,6 +1,31 @@
 # The install disc
 
-How `rl` writes ReactOS install discs, and why it writes them the way it does. Two discs are made from the official ISO's file tree: the **install CD** that `rl install` boots (it carries the unattended answers and never leaves the work directory) and the **remastered ISO** that `rl iso` writes (the one that may be published). Both go through [`reactos_liminal/isobuild.py`](../reactos_liminal/isobuild.py) and the edits in [`isotree.py`](../reactos_liminal/isotree.py). The decision is RL-54 in [decisions.md](decisions.md).
+How `rl` writes ReactOS install discs, and why it writes them the way it does. Two discs are made from the official ISO's file tree: the **install CD** that `rl install` boots (it carries the unattended answers and never leaves the work directory) and the **remastered ISO** that `rl iso` writes (the one that may be published). Both go through [`reactos_liminal/isobuild.py`](../reactos_liminal/isobuild.py) (the writer and its checks), the edits in [`isotree.py`](../reactos_liminal/isotree.py) and the assembly in [`iso.py`](../reactos_liminal/iso.py), which `rl iso` runs. The decisions are RL-54 and RL-85 in [decisions.md](decisions.md).
+
+## Assembly
+
+`rl iso RECIPE [--image FILE] [--out FILE] [--install-cd]` assembles the disc from the official ISO and the **finished image**: the image is the source of the disc's files (RL-85), so `rl image` comes first and `NAME.payload.json` sits beside the image. `rl iso` refuses a missing manifest, and one whose recipe digest or lock digest is not the current recipe's (a pin, a patcher or an `[iso]` setting changed since the image was built), and it refuses an image whose `CHANGES.txt` disagrees with the manifest. A recipe that trims the system (`trim.profile` other than `none`, or any `trim` removal in the manifest) is refused until the disc carries a trim (the compact image, planned). No patcher runs in `rl iso`: a patched file is the image's file, read through `mtools` and checked against the manifest's SHA-256, so nothing is patched twice. `afterglow.textmode` is the example: the manifest holds the one patched `blue.sys`, and `isolive.apply_live` writes it over both of the disc's copies (`i386/` and `reactos/`).
+
+The steps run in this order; each is all-or-nothing in the module that does it, and the assembly stops at the first refusal.
+
+| # | Step | What it does | What guards it |
+|---|---|---|---|
+| 1 | Extract | the official disc into a tree with `xorriso -osirrox` | the ISO must have the pinned SHA-256; `i386/txtsetup.sif`, `i386/unattend.inf`, `i386/reactos.inf` and `freeldr.ini` must be the stock 0.4.16 files |
+| 2 | Second cabinet | `i386/afterglow.cab` and `afterglow.inf` from the manifest's patched and added files (`payload.to_cabinet_payload`) plus the first-logon files (`firstboot.build_agsetup`); the `Cabinet =` line in `txtsetup.sif`; `i386/agreg.inf` and its `[HiveInfs.Install]` line, so one `RunOnce` entry starts `AGSETUP.CMD` | every cabinet file's bytes against the manifest; two different files with one name; a root-of-drive file the cabinet cannot hold is listed (the first logon copies the notices) and any other refusal stops the build |
+| 3 | `reactos.inf` | the stock wallpapers the image removed are taken out of `[SourceFiles]`, with the directory id read from `[Directories]` | the entry must occur once; the file must be stock |
+| 4 | `[Shell]` | `i386/unattend.inf`'s `CustomDefaultThemeFile` names the Afterglow style (`[iso] setup_theme`, default `afterglow`; `stock` leaves it) | the image must hold the style; only `[Shell]` changes, and `[Unattend]` stays stock |
+| 5 | Menu | `apply_menu` (Afterglow names, the `[Display]` colours), then `apply_live_kernel` (`Kernel=agntoskr.exe` and the stock live entry as `LiveImg_Stock`) from the image's `agntoskr.exe` | the new file is created, never written over; it runs after the menu edit |
+| 6 | Live environment | `isolive.apply_live`: style, registry, the loose patched files (including both `blue.sys`), wallpapers (`[iso] live_wallpapers`), shortcuts | the disc's copy must be the patcher's stock file; the live `[Unattend]` stays stock |
+| 7 | Text-mode check | both `blue.sys` files must be the manifest's file, and not one file | a hard link would have changed both through one name |
+| 8 | Notices | `LICENSES/`, `NOTICE.txt` and `CHANGES.txt` from the image; `CHANGES.txt` gets a section "6. Disc changes" listing every edit above and the cabinet's files | the image must hold them |
+| 9 | Checks and write | published disc: `check_no_answers`; install CD: the answers; then `write_iso` with the pinned writer and `[iso] volume` (`Afterglow` in the base recipe) | the name and boot checks above, before and after writing |
+| 10 | Read back | the written disc is read: the added files are there, both `blue.sys` are the Afterglow file, and (published disc) the files read back from the disc pass `check_no_answers` again | |
+
+The nonce of the first-logon run comes from the recipe digest, the lock digest and the manifest's files, so two assemblies of the same inputs agree. The stock `freeldr.ini` the first logon compares with is read from the build's golden disk (`--golden`, default the recipe's; a missing or different file leaves the boot menu replacement out of the script and says so in `CHANGES.txt`). The Afterglow files the settings need (`afterglow.reg`, `pointers.reg`) are built from the pinned Afterglow source as `rl image` does (`--afterglow-tarball`).
+
+**Recipe.** `[iso]` holds `writer`, `volume`, `epoch`, `exclude_reg` (settings files left out of the live registry and the first logon), `live_wallpapers` (default true) and `setup_theme` (`afterglow` or `stock`, default `afterglow`). All are part of the lock, so changing one means building the image again. The lock also records the text-mode palette's SHA-256 when `afterglow.textmode` is listed, and `rl doctor` reports whether `gcab` (which writes the cabinet; `rl iso` needs it) and the pinned writer are installed.
+
+**Reproducible.** Two `rl iso` runs on the same inputs give byte-identical discs with the pinned writer and `gcab 1.6`: the epoch is the only clock, the cabinet's file times are fixed, and the nonce is derived. A test builds the published disc and the install CD twice on a small synthetic tree and compares the bytes.
 
 ## Why a rebuilt disc used to fail
 
@@ -44,16 +69,16 @@ Two builds of the same tree with the same writer are byte for byte the same: eve
 
 ## The two discs
 
-| | Install CD (`rl install`) | Remastered ISO (`rl iso`) |
+| | Install CD (`rl iso --install-cd`; `rl install` makes its own) | Remastered ISO (`rl iso`) |
 |---|---|---|
 | Menu text | "ReactOS (Afterglow)" in the title and the entry names | the same |
 | Default entry | Setup | the live environment, as stock |
-| `i386/unattend.inf` | the rendered answers (they partition and format disk 0) | **stock, always** |
-| `i386/txtsetup.sif` | Setup starts without the kernel debugger | stock |
-| Licence texts, `NOTICE.txt`, `CHANGES.txt` | none | from the finished image, listed in `NAME.payload.json` |
-| Kept | in the work directory, deleted after the install | `WORK/dist/NAME-remaster.iso` |
+| `i386/unattend.inf` | the rendered answers (they partition and format disk 0), with the same `[Shell]` style line | stock `[Unattend]`, with the `[Shell]` style line |
+| `i386/txtsetup.sif` | Setup starts without the kernel debugger | stock apart from the cabinet and `agreg.inf` lines |
+| Licence texts, `NOTICE.txt`, `CHANGES.txt` | the same | from the finished image, with the disc changes |
+| Kept | in the work folder only (`rl iso` refuses another place) | `WORK/dist/NAME-remaster.iso` |
 
-The two share the menu edit and every Setup edit below, and differ only in the answer files: `freeldr.ini`, `i386/txtsetup.sif` and `i386/unattend.inf` (a test asserts it). `check_no_answers` refuses to write the remastered ISO from a tree whose `[Unattend]` section of `unattend.inf` is not the stock one byte for byte, whose `UnattendSetupEnabled` is not `no`, that has a `[GuiRunOnce]` section, whose default entry is Setup, or that holds a name FreeLoader would overflow on. Both also share the menu's look: `apply_menu` adds the gold selection bar keys to `freeldr.ini`'s `[Display]` section (FreeLoader's 16 named colours only), and `apply_live_kernel` gives the live entry the Afterglow boot logo (`Kernel=agntoskr.exe`, the patched kernel written as a new file, since `ntoskrnl.exe` and `blue.sys` are hard links on the official disc) with the stock live entry kept as "stock boot logo" (RL-83). Every text edit is guarded: the stock file must be the exact one ReactOS 0.4.16 ships (an SHA-256 allow-list in `isotree.py`) and each line to change must occur once.
+The two share every edit of the assembly and differ only in the answer files: `freeldr.ini`, `i386/txtsetup.sif` and `i386/unattend.inf` (a test asserts it). `check_no_answers` refuses to write the remastered ISO from a tree whose `[Unattend]` section of `unattend.inf` is not the stock one byte for byte, whose `UnattendSetupEnabled` is not `no`, that has a `[GuiRunOnce]` section, whose default entry is Setup, or that holds a name FreeLoader would overflow on. Both also share the menu's look: `apply_menu` adds the gold selection bar keys to `freeldr.ini`'s `[Display]` section (FreeLoader's 16 named colours only), and `apply_live_kernel` gives the live entry the Afterglow boot logo (`Kernel=agntoskr.exe`, the patched kernel written as a new file, since `ntoskrnl.exe` and `blue.sys` are hard links on the official disc) with the stock live entry kept as "stock boot logo" (RL-83). Every text edit is guarded: the stock file must be the exact one ReactOS 0.4.16 ships (an SHA-256 allow-list in `isotree.py`) and each line to change must occur once.
 
 ## The second cabinet
 
