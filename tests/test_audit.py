@@ -213,8 +213,7 @@ def test_a_pre_installed_device_with_its_driver_on_the_disk_is_ok(disk, tmp_path
 	put(disk, tmp_path, "ReactOS/system32/drivers/ac97.sys", b"MZ")
 	put(disk, tmp_path, "ReactOS/system32/config/SYSTEM", _system_hive())
 	report = audit_image(disk, expected_devices=("PCI\\VEN_8086&DEV_2415",))
-	assert statuses(report, "device") == [OK]
-	assert statuses(report, "preinstalled device") == []
+	assert statuses(report, "preinstalled device") == [OK]
 	assert not report.blocking()
 
 

@@ -11,6 +11,16 @@ from dataclasses import dataclass, field
 from .hive import REG_EXPAND_SZ, REG_SZ, Hive, HiveError, Key
 from .lnk import LinkError, read_lnk
 from .mtools import FatImage
+from .regcheck import (
+	DEFAULT_HIVE,
+	SOFTWARE_HIVE,
+	SYSTEM_HIVE,
+	USER_HIVE,
+	ControlSetError,
+	Expected,
+	active_control_set,
+	check_values,
+)
 
 DEAD = "dead"
 ICON_MISSING = "icon missing"
@@ -32,7 +42,28 @@ SEARCH_FOLDERS = ("ReactOS/system32", "ReactOS")  # where a bare file name is fo
 USER_PROFILES = ("Default User", "Administrator", "NetworkService", "All Users")
 SHORTCUT_FOLDERS = ("start menu", "desktop", "quick launch")  # the folders whose links a user sees
 
-BLOCKING_KINDS = ("shortcut", "run", "winlogon", "applet", "screensaver", "preinstalled device")
+# What fails an audit (see docs/shortcut-audit.md): what a user opens or the startup runs, and what a complete image must hold.
+#   shortcut, run, winlogon, applet, screensaver: a menu entry, logon launch point or control panel applet whose file is gone
+#   preinstalled device: hardware the recipe binds, with its device key, service, ImagePath and driver file
+#   hive: a hive a complete image needs (SYSTEM, SOFTWARE, DEFAULT and, once the settings step has run, the signed-in user's) that is
+#         missing or unreadable
+#   control set: a SYSTEM hive whose Select key does not name a control set it holds
+#   startup: a boot or system start driver whose file is not on the disk (the system cannot start without it)
+#   setting: a registry value the recipe's settings write that the hive does not hold
+BLOCKING_KINDS = (
+	"shortcut",
+	"run",
+	"winlogon",
+	"applet",
+	"screensaver",
+	"preinstalled device",
+	"hive",
+	"control set",
+	"startup",
+	"setting",
+)
+BOOT_START_TYPES = (0, 1)  # Services\NAME\Start: boot (0) and system (1) start drivers are loaded before the desktop
+REG_DWORD = 4
 RUN_KEYS = ("Run", "RunOnce", "RunServices", "RunServicesOnce")
 EXECUTABLE_END = re.compile(r"\.(exe|com|bat|cmd|scr|cpl|msc|dll)\b", re.IGNORECASE)
 ENVIRONMENT_USE = re.compile(r"%([^%]+)%")
@@ -312,10 +343,6 @@ def audit_screensavers(disk: Disk, report: AuditReport, expected: tuple[str, ...
 			)
 
 
-SYSTEM_HIVE = "ReactOS/system32/config/SYSTEM"
-CONTROL_SETS = ("ControlSet001", "CurrentControlSet")
-
-
 def _driver_path(image_path: str) -> str:
 	"""A service's `ImagePath` as a path `Disk.resolve` can check: drivers name `system32\\drivers\\x.sys` relative to the system folder, or
 	`\\SystemRoot\\...`."""
@@ -326,22 +353,43 @@ def _driver_path(image_path: str) -> str:
 	return "C:\\ReactOS\\" + image_path.lstrip("\\")
 
 
-def audit_devices(disk: Disk, report: AuditReport, expected: tuple[str, ...] = ()) -> None:
-	"""The PCI devices the machine already knows (`Enum\\PCI` in the SYSTEM hive) and the driver each is bound to. A device with a
-	`Service` is one finding: `ok` when the service's driver file is on the disk, `dead` when it is not (a trimmed driver). `expected` are
-	hardware ids a recipe pre-installs (`PCI\\VEN_8086&DEV_2415`); one that has no device key with a service, or whose service has no
-	`ImagePath` and `Services` key, is a dead `preinstalled device` entry, which fails the audit."""
+def _expected_dead(report: AuditReport, expected: tuple[str, ...], why: str, found: set[str] | None = None) -> None:
+	for hardware_id in expected:
+		wanted = hardware_id.upper().replace("PCI\\", "", 1)
+		if found is None or wanted not in found:
+			report.findings.append(Finding("preinstalled device", f"Enum\\PCI\\{wanted}", hardware_id, DEAD, why))
+
+
+def audit_devices(disk: Disk, report: AuditReport, expected: tuple[str, ...] = (), complete: bool = False) -> None:
+	"""The PCI devices the machine already knows (`Enum\\PCI` in the SYSTEM hive of the active control set) and the driver each is bound
+	to. A device with a `Service` is one finding: `ok` when the service's driver file is on the disk, `dead` when it is not (a trimmed
+	driver). `expected` are hardware ids a recipe pre-installs (`PCI\\VEN_8086&DEV_2415`): each must have a device key with a service
+	whose `Services` key has an `ImagePath` naming a file on the disk, and a failure of any of those is a dead `preinstalled device`
+	entry, which fails the audit. The control set is the one `Select\\Current` names; without a `Select` key a lenient audit (`complete`
+	false) falls back to the first set that has an `Enum` key. Boot and system start drivers must have their files (kind `startup`)."""
 	if not disk.exists(SYSTEM_HIVE):
+		_expected_dead(report, expected, "the recipe pre-installs it but the disk has no SYSTEM hive")
 		return
 	try:
 		hive = Hive(disk.image.read(SYSTEM_HIVE))
 	except HiveError as error:
 		report.findings.append(Finding("registry", SYSTEM_HIVE, "", UNCHECKED, f"cannot read the hive: {error}"))
+		_expected_dead(report, expected, f"the recipe pre-installs it but the SYSTEM hive cannot be read: {error}")
 		return
-	control_set = next((name for name in CONTROL_SETS if hive.open_key(f"{name}\\Enum") is not None), None)
+	try:
+		control_set = active_control_set(hive)
+	except ControlSetError as error:
+		if complete or hive.open_key("Select") is not None:
+			report.findings.append(Finding("control set", SYSTEM_HIVE, "Select\\Current", DEAD, str(error)))
+			_expected_dead(report, expected, f"the recipe pre-installs it but the active control set is not known: {error}")
+			return
+		control_set = next((name for name in ("ControlSet001", "CurrentControlSet") if hive.open_key(f"{name}\\Enum") is not None), "")
+	wanted_ids = {hardware_id.upper().replace("PCI\\", "", 1) for hardware_id in expected}
 	found = set()
 	enum = hive.open_key(f"{control_set}\\Enum\\PCI") if control_set else None
 	for hardware in enum.subkeys() if enum else []:
+		hardware_id = hardware.name.upper().split("&SUBSYS_")[0]
+		kind = "preinstalled device" if hardware_id in wanted_ids else "device"
 		for instance in hardware.subkeys():
 			service = _registry_text(instance, "Service")
 			if not service:
@@ -350,23 +398,60 @@ def audit_devices(disk: Disk, report: AuditReport, expected: tuple[str, ...] = (
 			owner = hive.open_key(f"{control_set}\\Services\\{service}")
 			image_path = _registry_text(owner, "ImagePath") if owner is not None else ""
 			if not image_path:
-				report.findings.append(Finding("device", where, service, DEAD, "the device names a service that has no ImagePath"))
+				report.findings.append(Finding(kind, where, service, DEAD, "the device names a service that has no ImagePath"))
 				continue
 			status, note = disk.resolve(_driver_path(image_path))
-			report.findings.append(Finding("device", where, image_path, status, note))
-			found.add(hardware.name.upper().split("&SUBSYS_")[0])
-	for hardware_id in expected:
-		wanted = hardware_id.upper().replace("PCI\\", "", 1)
-		if wanted not in found:
-			report.findings.append(
-				Finding(
-					"preinstalled device",
-					f"Enum\\PCI\\{wanted}",
-					hardware_id,
-					DEAD,
-					"the recipe pre-installs it but the SYSTEM hive has no bound device",
-				)
-			)
+			report.findings.append(Finding(kind, where, image_path, status, note))
+			if status == OK:
+				found.add(hardware_id)
+	_expected_dead(report, expected, "the recipe pre-installs it but the SYSTEM hive binds no device to a driver on the disk", found)
+	if control_set:
+		audit_startup(disk, report, hive, control_set)
+
+
+def audit_startup(disk: Disk, report: AuditReport, hive: Hive, control_set: str) -> None:
+	"""Every service of the control set that starts at boot or with the system and names its file: the file must be on the disk, or
+	the system loses a driver it starts with (a trim that went too far)."""
+	services = hive.open_key(f"{control_set}\\Services")
+	for service in services.subkeys() if services else []:
+		start = service.value("Start")
+		if start is None or start.kind != REG_DWORD or len(start.data) != 4 or int.from_bytes(start.data, "little") not in BOOT_START_TYPES:
+			continue
+		image_path = _registry_text(service, "ImagePath")
+		if not image_path:
+			continue
+		status, note = disk.resolve(_driver_path(image_path))
+		report.findings.append(
+			Finding("startup", f"HKLM\\SYSTEM\\{control_set}\\Services\\{service.name}", image_path, status, note or "boot or system start")
+		)
+
+
+def audit_hives(disk: Disk, report: AuditReport, settings_applied: bool = True) -> None:
+	"""A complete image holds SYSTEM, SOFTWARE and DEFAULT, and, once the settings step has run, the signed-in user's `ntuser.dat`.
+	One that is missing, or that is not a hive, is a dead `hive` entry."""
+	required = [SYSTEM_HIVE, SOFTWARE_HIVE, DEFAULT_HIVE]
+	if settings_applied:
+		required.append(USER_HIVE)
+	for path in required:
+		if not disk.exists(path):
+			report.findings.append(Finding("hive", path, "", DEAD, "a complete image needs this hive and it is not on the disk"))
+			continue
+		try:
+			Hive(disk.image.read(path)).root().subkeys()
+		except Exception as error:  # a corrupt hive can fail in more than one way, and an mtools read can fail too
+			report.findings.append(Finding("hive", path, "", DEAD, f"the hive cannot be read: {error}"))
+		else:
+			report.findings.append(Finding("hive", path, "", OK))
+
+
+def audit_settings(disk: Disk, report: AuditReport, expected: list[Expected]) -> None:
+	"""Each registry value the recipe's settings write, read back from the hives: a missing key or value, or a different one, is a dead
+	`setting` entry that says what was expected and what is there. Values of the settings that are not in `expected` are not looked at."""
+	problems = check_values(disk.image, expected)
+	for problem in problems:
+		report.findings.append(Finding("setting", problem.where, problem.expected, DEAD, f"found {problem.found}"))
+	if expected and not problems:
+		report.findings.append(Finding("setting", "registry settings", f"{len(expected)} values", OK))
 
 
 def expected_devices(recipe) -> tuple[str, ...]:
@@ -376,15 +461,29 @@ def expected_devices(recipe) -> tuple[str, ...]:
 	return ()
 
 
-def audit_image(image: FatImage, expected_savers: tuple[str, ...] = (), expected_devices: tuple[str, ...] = ()) -> AuditReport:
+def audit_image(
+	image: FatImage,
+	expected_savers: tuple[str, ...] = (),
+	expected_devices: tuple[str, ...] = (),
+	*,
+	complete: bool = False,
+	settings_applied: bool = True,
+	settings: list[Expected] | None = None,
+) -> AuditReport:
 	"""Check every shortcut, registry launch point, screensaver, bound device and desktop.ini on the image. `expected_savers` are the `.scr`
-	file names the recipe writes into the system folder; `expected_devices` are the hardware ids it pre-installs."""
+	file names the recipe writes into the system folder; `expected_devices` are the hardware ids it pre-installs. `complete` says the image
+	is a finished build: its hives must be on the disk and readable and the control set must be known. `settings_applied` says the
+	settings step ran (the signed-in user's hive must then exist). `settings` are the registry values the recipe's settings write."""
 	disk = Disk(image)
 	report = AuditReport(files=len(disk.paths))
+	if complete:
+		audit_hives(disk, report, settings_applied)
 	audit_shortcuts(disk, report)
 	audit_registry(disk, report)
 	audit_screensavers(disk, report, expected_savers)
-	audit_devices(disk, report, expected_devices)
+	audit_devices(disk, report, expected_devices, complete)
+	if settings:
+		audit_settings(disk, report, settings)
 	audit_desktop_ini(disk, report)
 	return report
 
@@ -398,3 +497,21 @@ def expected_savers(recipe) -> tuple[str, ...]:
 		if destination.lower().startswith(prefix) and destination.lower().endswith(".scr"):
 			names.append(destination[len(prefix) :])
 	return tuple(names)
+
+
+def audit_for_recipe(image: FatImage, recipe, afterglow_files=None, settings_applied: bool = True) -> AuditReport:
+	"""The audit of a finished image against the recipe that built it: the savers and devices the recipe writes and, when the settings step
+	ran (a complete image), every hive the image needs and every registry value its settings files and page file write, read back from
+	the hives. An image built with `--no-settings` is a development build and gets the first part only.
+	`afterglow_files` is the folder of Afterglow's own registry files; without it, the values those files set are not checked."""
+	from .settings import expected_settings
+
+	settings = expected_settings(recipe, afterglow_files) if settings_applied else None
+	return audit_image(
+		image,
+		expected_savers(recipe),
+		expected_devices(recipe),
+		complete=settings_applied,
+		settings_applied=settings_applied,
+		settings=settings,
+	)

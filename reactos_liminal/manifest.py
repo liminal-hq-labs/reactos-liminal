@@ -53,6 +53,19 @@ def list_outputs(dist: Path, manifest_name: str) -> tuple[dict[str, dict], dict 
 	return files, parts
 
 
+def settings_summary(result: dict | None) -> dict:
+	"""What the manifest says about the settings step: only what a finished run recorded (`completed`, the number of guest actions that
+	reported success, the registry values read back, the blocking audit findings)."""
+	if not result or not result.get("completed"):
+		return {"applied": False, "note": "no completed settings result was given"}
+	return {
+		"applied": True,
+		"guest_actions": result["guest_actions"],
+		"registry_values_checked": result["registry_values_checked"],
+		"audit_blocking": result["audit_blocking"],
+	}
+
+
 def build_manifest(
 	recipe: Recipe,
 	dist: Path,
@@ -63,8 +76,11 @@ def build_manifest(
 	extra: dict[str, str] | None = None,
 	peak_disk_mb: int = 0,
 	built: str | None = None,
+	settings_result: dict | None = None,
 ) -> dict:
-	"""The manifest document. `built` is a UTC timestamp; it defaults to `$SOURCE_DATE_EPOCH` if set, else now."""
+	"""The manifest document. `built` is a UTC timestamp; it defaults to `$SOURCE_DATE_EPOCH` if set, else now. `settings_result` is
+	the completed-settings record `rl image` writes beside the image (`<image>.settings.json`); without one the manifest says the
+	settings are not known to have completed, whatever the recipe asked for."""
 	if built is None:
 		epoch = int(os.environ["SOURCE_DATE_EPOCH"]) if "SOURCE_DATE_EPOCH" in os.environ else time.time()
 		built = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
@@ -96,6 +112,7 @@ def build_manifest(
 	return {
 		"built": built,
 		"pinned": pinned,
+		"settings": settings_summary(settings_result),
 		"timings_seconds": {name: int(value) for name, value in (timings or {}).items()},
 		"peak_work_disk_mb": peak_disk_mb,
 		"outputs": outputs,
