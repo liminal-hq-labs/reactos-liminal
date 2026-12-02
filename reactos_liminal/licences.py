@@ -264,6 +264,7 @@ class ChangeRecord:
 	settings_applied: bool = False
 	written_files: list[str] = field(default_factory=list)  # paths on the image written by the files step
 	stock_wallpapers_removed: list[str] = field(default_factory=list)  # ReactOS's wallpapers a `wallpapers.replace_stock` recipe removed
+	shortcuts_removed: list[str] = field(default_factory=list)  # the desktop shortcuts the files step deleted
 
 
 def changes_text(recipe: Recipe, record: ChangeRecord) -> bytes:

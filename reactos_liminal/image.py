@@ -25,13 +25,31 @@ from .afterglow import fetch_afterglow, prepare_afterglow
 from .audit import audit_for_recipe, audit_image
 from .fetch import sha256_file
 from .install import golden_path
-from .licences import TEXTS, ChangeRecord, PatchChange, write_licence_files
+from .licences import IMAGE_CHANGES, TEXTS, ChangeRecord, PatchChange, write_licence_files
 from .lnk import make_lnk
+from .lock import build_lock
 from .log import log
 from .mtools import FatImage
 from .patch_base import skipping
 from .patchers import run_patchers
 from .paths import ensure
+from .payload import (
+	SUFFIX,
+	Claim,
+	PayloadError,
+	Removal,
+	afterglow_source,
+	build_manifest,
+	canonical,
+	check_changes,
+	generated_source,
+	parse,
+	patcher_source,
+	recipe_source,
+	sha256_bytes,
+	stock_hash,
+	write_manifest,
+)
 from .recipe import Recipe
 from .rustbuild import BUILT_PREFIX, build_programs, built_file, used_builds
 from .safepaths import StagedOutput, UnsafePathError, copy_sparse, mark_owned_file, reject_golden_alias, validate_output
@@ -206,6 +224,7 @@ def _write_payload(
 	scratch: Path,
 	source_tree: Path | None = None,
 	built: dict[str, Path] | None = None,
+	record: ChangeRecord | None = None,
 ) -> None:
 	base = recipe.chain[0].parent
 	_write_wallpaper(recipe, disk, source_tree, scratch)
@@ -232,7 +251,8 @@ def _write_payload(
 			for path in sorted(cursors.iterdir()):
 				disk.copy_in(path, f"ReactOS/Cursors/Afterglow/{path.name}")
 	for name in recipe.section("settings", "remove_desktop_shortcuts"):
-		disk.delete_file(f"{DESKTOP}/{name}.lnk")
+		if disk.delete_file(f"{DESKTOP}/{name}.lnk") and record is not None:
+			record.shortcuts_removed.append(f"{DESKTOP}/{name}.lnk")
 	for shortcut in recipe.data["shortcuts"]:
 		link = scratch / "link.lnk"
 		link.write_bytes(
@@ -249,20 +269,127 @@ def _write_payload(
 		disk.copy_in(link, f"{DESKTOP}/{shortcut['name']}.lnk")
 
 
-def _written_paths(recipe: Recipe, afterglow_files: Path | None) -> list[str]:
-	"""The paths the files step added, for `CHANGES.txt`."""
-	paths = [*_sound_files(recipe), *(entry["destination"] for entry in recipe.data["files"])]
+def _payload_writes(recipe: Recipe, afterglow_files: Path | None) -> list[tuple[str, dict, bool]]:
+	"""What the files step writes, in the order it writes it: `(path, source, is_shortcut)`. `CHANGES.txt` and the payload manifest are
+	both made from this list."""
+	pin = recipe.data["inputs"].get("afterglow", {}).get("commit")
+	writes: list[tuple[str, dict, bool]] = [(path, recipe_source("sounds"), False) for path in _sound_files(recipe)]
+	writes += [(entry["destination"], recipe_source(f"files[{entry['destination']}]"), False) for entry in recipe.data["files"]]
 	if afterglow_files is not None:
 		if wanted(recipe) and not _wallpaper_file_entry(recipe):
-			paths.append(image_path(recipe.section("settings", "wallpaper")))
-		paths += [set_destination(name) for name in scenes(recipe) if set_destination(name) not in paths]
-	if afterglow_files is not None:
-		paths.append("ReactOS/Resources/Themes/Afterglow/afterglow.msstyles")
+			writes.append((image_path(recipe.section("settings", "wallpaper")), afterglow_source("settings.wallpaper", pin), False))
+		taken = {path for path, _, _ in writes}
+		for name in scenes(recipe):
+			if set_destination(name) not in taken:
+				writes.append((set_destination(name), afterglow_source(f"wallpapers.scenes[{name}]", pin), False))
+				taken.add(set_destination(name))
+		writes.append(("ReactOS/Resources/Themes/Afterglow/afterglow.msstyles", afterglow_source("style", pin), False))
 		cursors = afterglow_files / "cursors"
 		if cursors.is_dir():
-			paths += [f"ReactOS/Cursors/Afterglow/{path.name}" for path in sorted(cursors.iterdir())]
-	paths += [f"{DESKTOP}/{shortcut['name']}.lnk" for shortcut in recipe.data["shortcuts"]]
-	return paths
+			writes += [
+				(f"ReactOS/Cursors/Afterglow/{path.name}", afterglow_source("pointers", pin), False) for path in sorted(cursors.iterdir())
+			]
+	writes += [
+		(f"{DESKTOP}/{shortcut['name']}.lnk", recipe_source(f"shortcuts[{shortcut['name']}]"), True)
+		for shortcut in recipe.data["shortcuts"]
+	]
+	return writes
+
+
+def _written_paths(recipe: Recipe, afterglow_files: Path | None) -> list[str]:
+	"""The paths the files step added, for `CHANGES.txt`."""
+	return [path for path, _, _ in _payload_writes(recipe, afterglow_files)]
+
+
+def _stock_sha256(golden_disk: FatImage, path: str, cache: dict[str, str | None]) -> str | None:
+	key = path.casefold()
+	if key not in cache:
+		cache[key] = sha256_bytes(golden_disk.read(path)) if golden_disk.exists(path) else None
+	return cache[key]
+
+
+def _claims(
+	recipe: Recipe,
+	record: ChangeRecord,
+	patched: list,
+	afterglow_files: Path | None,
+	golden_disk: FatImage,
+	licence_paths: list[str],
+) -> list[Claim]:
+	"""Every write the build made, in the order it made them (patchers, files, licences)."""
+	cache: dict[str, str | None] = {}
+	claims = []
+	produced = {change.image_path.lower(): change for change in record.patched}
+	for item in patched:
+		change = produced[item.image_path.lower()]
+		stock = stock_hash(change.before_sha256)
+		claims.append(Claim(item.image_path, "patched" if stock else "added", patcher_source(change.patcher), stock, change.after_sha256))
+	for path, source, is_shortcut in _payload_writes(recipe, afterglow_files):
+		stock = None if is_shortcut else _stock_sha256(golden_disk, path, cache)
+		kind = "shortcut" if is_shortcut else "patched" if stock else "added"
+		claims.append(Claim(path, kind, source, stock))
+	claims += [Claim(path, "generated", generated_source("licences")) for path in licence_paths]
+	return claims
+
+
+def _removals(record: ChangeRecord) -> list[Removal]:
+	removals = []
+	if record.trim is not None:
+		removals += [Removal(entry.path, "folder" if entry.kind == "d" else "file", "trim") for entry in record.trim.removed]
+	removals += [Removal(path, "file", "stock-wallpapers") for path in record.stock_wallpapers_removed]
+	removals += [Removal(path, "file", "shortcut-removal") for path in record.shortcuts_removed]
+	return removals
+
+
+def _registry_record(recipe: Recipe, afterglow_files: Path | None, applied: bool) -> dict:
+	"""The settings files in the order the guest applies them and the values read back afterwards (nothing when the step did not run)."""
+	if not applied:
+		return {"applied": False, "files": [], "values": []}
+	files = []
+	for index, (name, text) in enumerate(settings_module.settings_files(recipe, afterglow_files).items(), 1):
+		data = text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8")
+		files.append({"name": name, "cd_name": settings_module.cd_file_name(index, name), "sha256": sha256_bytes(data)})
+	values = [
+		{"key": item.key, "name": item.name, "type": item.kind, "data": item.data.hex(), "source": item.source}
+		for item in settings_module.expected_settings(recipe, afterglow_files)
+	]
+	return {"applied": True, "files": files, "values": values}
+
+
+def _recipe_digest(recipe: Recipe) -> dict:
+	"""The recipe's name and one SHA-256 over the names and contents of the recipe files read, so it holds no path."""
+	lines = "".join(f"{path.name}:{sha256_file(path)}\n" for path in recipe.chain)
+	return {"name": recipe.name, "sha256": sha256_bytes(lines.encode("utf-8"))}
+
+
+def _write_payload_manifest(
+	recipe: Recipe,
+	out: Path,
+	disk: FatImage,
+	golden_disk: FatImage,
+	record: ChangeRecord,
+	patched: list,
+	afterglow_files: Path | None,
+	licence_paths: list[str],
+	applied: bool,
+) -> None:
+	"""Read the finished image back into `NAME.payload.json`, and fail when `CHANGES.txt` on the image disagrees with it."""
+	try:
+		document = build_manifest(
+			disk,
+			_claims(recipe, record, patched, afterglow_files, golden_disk, licence_paths),
+			_removals(record),
+			_registry_record(recipe, afterglow_files, applied),
+			_recipe_digest(recipe),
+			sha256_bytes(canonical(build_lock(recipe))),
+		)
+		problems = check_changes(parse(document), disk.read(IMAGE_CHANGES))
+	except PayloadError as error:
+		raise ImageError(str(error)) from error
+	if problems:
+		raise ImageError("CHANGES.txt disagrees with the payload manifest:\n  " + "\n  ".join(problems))
+	write_manifest(out.with_name(out.name + SUFFIX), document)
+	log("image", f"payload manifest: {len(document['files'])} files, {len(document['removals'])} removals")
 
 
 def _make_path(disk: FatImage, path: str) -> None:
@@ -368,11 +495,11 @@ def _build_into(
 
 		log("image", "4. files and shortcuts")
 		_replace_stock_wallpapers(recipe, disk, patched_paths, record)
-		_write_payload(recipe, disk, afterglow_files, scratch, source_tree, built)
+		_write_payload(recipe, disk, afterglow_files, scratch, source_tree, built, record)
 		record.written_files = _written_paths(recipe, afterglow_files)
 
 		log("image", "5. licences, notice and changes")
-		write_licence_files(disk, recipe, record, scratch)
+		licence_paths = write_licence_files(disk, recipe, record, scratch)
 
 		if with_settings:
 			log("image", "6. settings in the build VM")
@@ -393,6 +520,8 @@ def _build_into(
 			# CHANGES.txt says what was applied, so it is written again now that the settings are known to be in the image
 			record.settings_applied = True
 			write_licence_files(disk, recipe, record, scratch)
+		# Read last, from the finished image, so a write that replaced an earlier one shows its own hash.
+		_write_payload_manifest(recipe, out, disk, golden_disk, record, patched, afterglow_files, licence_paths, with_settings)
 	blocking = _gate_audit(recipe, out, afterglow_files, with_settings)
 	if with_settings:
 		result = {"completed": True, "guest_actions": guest_actions, "registry_values_checked": checked, "audit_blocking": blocking}
