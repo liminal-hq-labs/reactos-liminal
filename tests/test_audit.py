@@ -231,7 +231,6 @@ def test_an_expected_device_that_is_not_bound_fails_the_audit(disk, tmp_path):
 	assert report.blocking()
 
 
-
 def test_the_recipe_that_lists_the_pre_install_expects_the_card(base_recipe_path):
 	from reactos_liminal.audit import expected_devices
 	from reactos_liminal.recipe import load

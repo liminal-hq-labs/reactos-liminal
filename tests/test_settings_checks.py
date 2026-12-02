@@ -139,7 +139,7 @@ def test_a_guest_run_with_a_failed_action_raises(tmp_path, monkeypatch):
 
 def test_parse_reg_reads_strings_numbers_binary_and_continuations():
 	text = (
-		'Windows Registry Editor Version 5.00\n\n; a comment\n[HKEY_CURRENT_USER\\Control Panel\\Desktop]\n'
+		"Windows Registry Editor Version 5.00\n\n; a comment\n[HKEY_CURRENT_USER\\Control Panel\\Desktop]\n"
 		'"Wallpaper"="C:\\\\Web\\\\Dusk.bmp"\n"Say"="a \\"quote\\""\n@="default"\n"Number"=dword:0000000a\n'
 		'"Bytes"=hex:01,02,\\\n  03\n"Multi"=hex(7):61,00,00,00,00,00\n"Gone"=-\n\n[-HKEY_CURRENT_USER\\Removed]\n"X"="y"\n'
 	)
@@ -186,7 +186,11 @@ def hives_for(expected, extra_system=None, select=1, control_set="ControlSet001"
 	system_nodes = {("Select",): {"Current": (REG_DWORD, struct.pack("<I", select))}}
 	nodes = {SYSTEM_HIVE: system_nodes, SOFTWARE_HIVE: {}, DEFAULT_HIVE: {}, USER_HIVE: {}}
 	for item in expected:
-		path, inner = locate(item.key, None) if "CurrentControlSet" not in item.key else (SYSTEM_HIVE, f"{control_set}\\" + item.key.split("CurrentControlSet\\", 1)[1])
+		path, inner = (
+			locate(item.key, None)
+			if "CurrentControlSet" not in item.key
+			else (SYSTEM_HIVE, f"{control_set}\\" + item.key.split("CurrentControlSet\\", 1)[1])
+		)
 		nodes[path].setdefault(tuple(inner.split("\\")), {})[item.name] = (item.kind, item.data)
 	for parts, values in (extra_system or {}).items():
 		nodes[SYSTEM_HIVE].setdefault(parts, {}).update(values)
@@ -214,7 +218,7 @@ def afterglow_files(tmp_path):
 	folder = tmp_path / "ag"
 	folder.mkdir()
 	(folder / "afterglow.reg").write_text(
-		'Windows Registry Editor Version 5.00\n\n[HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ThemeManager]\n'
+		"Windows Registry Editor Version 5.00\n\n[HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\ThemeManager]\n"
 		'"ThemeActive"="1"\n"DllName"="C:\\\\ReactOS\\\\Resources\\\\Themes\\\\Afterglow\\\\afterglow.msstyles"\n'
 	)
 	(folder / "pointers.reg").write_text("Windows Registry Editor Version 5.00\n")
@@ -383,8 +387,14 @@ def test_a_boot_driver_whose_file_was_removed_blocks(complete, tmp_path, recipe,
 	system = hives_for(
 		expected,
 		extra_system={
-			("ControlSet001", "Services", "disk"): {"Start": (REG_DWORD, struct.pack("<I", 0)), "ImagePath": expand("system32\\drivers\\disk.sys")},
-			("ControlSet001", "Services", "later"): {"Start": (REG_DWORD, struct.pack("<I", 3)), "ImagePath": expand("system32\\drivers\\later.sys")},
+			("ControlSet001", "Services", "disk"): {
+				"Start": (REG_DWORD, struct.pack("<I", 0)),
+				"ImagePath": expand("system32\\drivers\\disk.sys"),
+			},
+			("ControlSet001", "Services", "later"): {
+				"Start": (REG_DWORD, struct.pack("<I", 3)),
+				"ImagePath": expand("system32\\drivers\\later.sys"),
+			},
 		},
 	)[SYSTEM_HIVE]
 	put_all(complete, tmp_path, {SYSTEM_HIVE: system})
