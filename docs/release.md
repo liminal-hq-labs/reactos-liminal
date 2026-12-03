@@ -61,7 +61,21 @@ Either way, the run builds (about ten minutes with a warm cache, longer with a c
 4. **Publish the release** runs when the files are assembled. It is the only job with write access. To stop a run, cancel it in Actions before that job starts.
 5. Open the new release. Check that every asset is there and that `SHA256SUMS` matches a download (`sha256sum -c SHA256SUMS`).
 
-If the build has no KVM the release fails rather than skipping the QEMU stages: a release is never made from a build that did not run them.
+If the build has no KVM the release fails rather than skipping the QEMU stages: a release is never made from a build that did not run them. See [Troubleshooting](#troubleshooting) for what to do then.
+
+## Troubleshooting
+
+### The build fails with "KVM required"
+
+**What it means.** The runner GitHub gave the build has no usable `/dev/kvm`, so the install would take hours and the release refuses to continue. This is a fault of that runner host, not of the tag or the code: free runners vary, and the same job on another host passes. (The first `v0.1.0-rc.1` run failed this way and passed when its jobs were re-run.)
+
+**What to do.** Open the failed run and choose **Re-run failed jobs**. The tag is unchanged, no new tag is needed, and the jobs that passed are not repeated. Nothing was published, because the publish job runs only after the build.
+
+**Reading the log.** The **Enable KVM** step prints the CPU model, whether it has the `vmx` or `svm` flag, `ls -l /dev/kvm` before and after, and which path made KVM writable (the udev rule, or `chmod 666` as a fall-back). Its error says whether `/dev/kvm` does not exist or exists but is not writable. If a re-run fails the same way two or three times, the CPU line shows whether the host lacks virtualisation altogether; then wait and re-run later rather than changing the tag. There is no automatic retry: a retry inside a job cannot get a different host, only a re-run can.
+
+### Checking a published release
+
+`./rl release-verify vX.Y.Z-rc.N` downloads the release with `gh` into a new folder under `~/.cache/reactos-liminal/release-verify/<tag>/`, checks every asset against `SHA256SUMS`, checks that a `-rc.N` tag is a pre-release and a plain tag is not, and prints the published ISO's SHA-256 beside the local `~/.cache/reactos-liminal/dist/afterglow-remaster.iso` (they may differ legitimately, so this is reported, not failed). It exits 1 on a mismatch. Delete the folder afterwards: the ISO is about 520 MB. A path passed with `--dir` or `--local-iso` must be absolute, as `rl` runs from the repository root.
 
 ## What the workflows do
 
