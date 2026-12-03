@@ -37,7 +37,9 @@ def parse_sums(text: str) -> dict[str, str]:
 
 
 def is_prerelease(gh: list[str], tag: str) -> bool:
-	out = subprocess.run([*gh, "release", "view", tag, "--json", "isPrerelease", "--jq", ".isPrerelease"], capture_output=True, text=True, check=True)
+	out = subprocess.run(
+		[*gh, "release", "view", tag, "--json", "isPrerelease", "--jq", ".isPrerelease"], capture_output=True, text=True, check=True
+	)
 	return out.stdout.strip() == "true"
 
 
@@ -99,9 +101,18 @@ def cmd_release_verify(args) -> int:
 
 
 def add_release_verify_parser(commands) -> None:
-	sub = commands.add_parser("release-verify", help="download a published release and check its assets against SHA256SUMS and its pre-release flag against the tag")
+	sub = commands.add_parser(
+		"release-verify",
+		help="download a published release and check its assets against SHA256SUMS and its pre-release flag against the tag",
+	)
 	sub.add_argument("tag", help="the release tag, vX.Y.Z or vX.Y.Z-rc.N")
-	sub.add_argument("--dir", metavar="DIR", help="a new or empty absolute folder to download into (default: ~/.cache/reactos-liminal/release-verify/TAG)")
-	sub.add_argument("--local-iso", metavar="FILE", help="the ISO to compare (default: ~/.cache/reactos-liminal/dist/afterglow-remaster.iso)")
+	sub.add_argument(
+		"--dir",
+		metavar="DIR",
+		help="a new or empty absolute folder to download into (default: ~/.cache/reactos-liminal/release-verify/TAG)",
+	)
+	sub.add_argument(
+		"--local-iso", metavar="FILE", help="the ISO to compare (default: ~/.cache/reactos-liminal/dist/afterglow-remaster.iso)"
+	)
 	sub.add_argument("--gh", default="gh", help="the gh command (default: gh)")
 	sub.set_defaults(func=cmd_release_verify)

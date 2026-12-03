@@ -39,7 +39,9 @@ def release(tmp_path, monkeypatch):
 		for name, data in files.items():
 			(source / name).write_bytes(data)
 		listed = files if sums is None else sums
-		(source / "SHA256SUMS").write_text("".join(f"{sha(data) if isinstance(data, bytes) else data}  {name}\n" for name, data in listed.items()))
+		(source / "SHA256SUMS").write_text(
+			"".join(f"{sha(data) if isinstance(data, bytes) else data}  {name}\n" for name, data in listed.items())
+		)
 		(tmp_path / "published.prerelease").write_text("true" if prerelease else "false")
 
 	return publish, [str(gh)]
