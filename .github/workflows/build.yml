@@ -120,18 +120,35 @@ jobs:
         env:
           REQUIRE_KVM: ${{ inputs.require-kvm }}
         run: |
+          echo "CPU: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//')"
+          if grep -qE -m1 '\b(vmx|svm)\b' /proc/cpuinfo; then echo "CPU virtualisation flag (vmx or svm): present"; else echo "CPU virtualisation flag (vmx or svm): absent"; fi
+          how=none
           if [ -e /dev/kvm ]; then
+            ls -l /dev/kvm
             echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
             sudo udevadm control --reload-rules
             sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle
+            if [ -w /dev/kvm ]; then
+              how="the udev rule"
+            else
+              echo "/dev/kvm exists but is still not writable after the udev rule; trying chmod 666"
+              sudo chmod 666 /dev/kvm || true
+              if [ -w /dev/kvm ]; then how="chmod 666 (the udev rule was not enough)"; fi
+            fi
+            ls -l /dev/kvm
+          else
+            echo "/dev/kvm does not exist on this runner host"
           fi
-          if [ -w /dev/kvm ]; then
+          if [ "$how" != none ]; then
+            echo "KVM is writable, made so by $how"
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=No KVM::This runner has no writable /dev/kvm. Without it the unattended install takes hours, so the QEMU stages are skipped."
+            if [ -e /dev/kvm ]; then reason="/dev/kvm exists but is not writable"; else reason="there is no /dev/kvm"; fi
+            echo "::warning title=No KVM::This runner has no usable KVM ($reason). Without it the unattended install takes hours, so the QEMU stages are skipped."
             if [ "$REQUIRE_KVM" = "true" ]; then
-              echo "::error title=KVM required::This build needs KVM and the runner has none."
+              echo "::error title=KVM required::This build needs KVM and this runner host has none ($reason). It is a runner-host fault: use Re-run failed jobs (docs/release.md says how)."
               exit 1
             fi
           fi

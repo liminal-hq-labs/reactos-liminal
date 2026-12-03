@@ -29,6 +29,7 @@ from .paths import WorkDirError, resolve_work
 from .pin import PinError, pin_afterglow, pin_savers
 from .recipe import RecipeError, load, parse_size
 from .release import add_release_parser
+from .release_verify import add_release_verify_parser
 from .rustbuild import build_program, fetch_build_source, remote_builds
 from .safepaths import UnsafePathError
 from .settings import SettingsError
@@ -553,6 +554,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 	add_compare_parser(commands, _add_work)
 	add_release_parser(commands)
+	add_release_verify_parser(commands)
 
 	sub = commands.add_parser("parts", help="split an image into zstd parts for v86, with a manifest")
 	sub.add_argument("recipe", help="recipe TOML file (supplies the part size and level)")
