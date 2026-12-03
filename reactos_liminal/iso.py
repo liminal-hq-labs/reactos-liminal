@@ -77,6 +77,7 @@ class Assembly:
 	cabinet: list[PayloadFile] = field(default_factory=list)
 	live: isolive.LiveReport | None = None
 	root_files: list[str] = field(default_factory=list)  # manifest files the cabinet cannot hold at the root of the drive
+	outside: list[PayloadFile] = field(default_factory=list)  # files for folders outside the install folder, copied at the first logon
 	removed_from_setup: list[str] = field(default_factory=list)
 	textmode: bool = False
 	theme: bool = False
@@ -122,8 +123,9 @@ def image_reader(image: Path) -> Callable[[str], bytes]:
 
 
 def stock_menus_from_golden(golden: Path | None) -> dict[str, bytes]:
-	"""The stock `freeldr.ini` an unattended install leaves, read from the build's own golden disk (never committed). Empty when the
-	golden disk is missing or holds another file, which leaves the boot menu step out of the first-logon script."""
+	"""The stock `freeldr.ini` files, read from the build's own golden disk (never committed): the file an unattended install leaves
+	there, and the file Setup wrote before `install` put the default entry and delay back, which a disc install leaves. Empty when
+	the golden disk is missing or holds another file, which leaves the boot menu step out of the first-logon script."""
 	if golden is None or not golden.is_file():
 		return {}
 	try:
@@ -133,7 +135,7 @@ def stock_menus_from_golden(golden: Path | None) -> dict[str, bytes]:
 	if hashlib.sha256(data).hexdigest() not in patch_boot.MENU_STOCK_SHA256:
 		log("iso", "warning: the golden disk's freeldr.ini is not the pinned stock menu; the first logon will not replace the boot menu")
 		return {}
-	return {"unattended": data}
+	return {"unattended": data, "setup": patch_boot.setup_written_menu(data)}
 
 
 # --- the steps ---
@@ -209,8 +211,10 @@ def apply_theme(tree: Path, recipe: Recipe, manifest: Manifest, assembly: Assemb
 
 def split_cabinet(manifest: Manifest, read: Callable[[str], bytes], assembly: Assembly) -> list[PayloadFile]:
 	"""The manifest's cabinet files. A file the cabinet cannot hold at the root of the drive is listed (the first-logon script copies
-	the notices there); any other refusal stops the build."""
-	split = to_cabinet_payload(manifest, read, INSTALL_DIR)
+	the notices there); any other refusal stops the build. Files for folders outside the install folder (`\\Sounds`) are kept apart in
+	`assembly.outside`: Setup 0.4.16 creates such a folder and copies nothing into it, so the first-logon script copies them."""
+	split = to_cabinet_payload(manifest, read, INSTALL_DIR, absolute_folders=False)
+	assembly.outside = split.outside
 	other = [item for item in split.refused if item.reason != ROOT_REASON]
 	if other:
 		raise IsoError("these files cannot go in the second cabinet:\n  " + "\n  ".join(f"{item.path}: {item.reason}" for item in other))
@@ -294,6 +298,9 @@ def disc_changes_text(assembly: Assembly) -> str:
 	lines += [f"  {entry.directory}\\{entry.name}" for entry in assembly.cabinet]
 	if assembly.root_files:
 		lines += ["Image files at the root of the drive, which the first logon copies instead: " + ", ".join(assembly.root_files) + "."]
+	if assembly.outside:
+		names = sorted(f"{entry.directory}\\{entry.name}" for entry in assembly.outside)
+		lines += ["Image files in folders outside the system folder, which the first logon copies instead: " + ", ".join(names) + "."]
 	return to_ascii("\n".join(lines) + "\n").replace("\n", "\r\n")
 
 
@@ -327,12 +334,15 @@ def assemble_tree(
 	check_not_trimmed(recipe, manifest)
 	assembly.nonce = nonce or nonce_for(recipe, manifest)
 	epoch = source_epoch(recipe)
+	cabinet_files = split_cabinet(manifest, read, assembly)
 	try:
-		first = build_agsetup(recipe, manifest, assembly.nonce, read=read, afterglow_files=afterglow_files, stock_menus=stock_menus)
+		first = build_agsetup(
+			recipe, manifest, assembly.nonce, read=read, afterglow_files=afterglow_files, stock_menus=stock_menus, outside=assembly.outside
+		)
 	except FirstBootError as error:
 		raise IsoError(str(error)) from error
 	try:
-		assembly.cabinet = validate([*split_cabinet(manifest, read, assembly), *first.payload])
+		assembly.cabinet = validate([*cabinet_files, *first.payload])
 	except IsoBuildError as error:
 		raise IsoError(str(error)) from error
 	apply_second_cabinet(tree, assembly.cabinet, epoch, scratch, first.run_once_command)

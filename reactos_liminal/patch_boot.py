@@ -35,6 +35,11 @@ LOGO_BMP = "afterglow-logo-rle4.bmp"
 
 # The freeldr.ini an unattended install of this release leaves on the disk, after `install` put back its default entry and delay.
 MENU_STOCK_SHA256 = ("60d6f98163599a82982f769c93348f55333b466700c57e4e8d3c8b5b66daaba5",)
+# The file Setup itself writes, which the first logon of a disc install meets: the debugger entry as the default and no menu delay.
+# `rl install` puts the entry and delay back on the golden disk, so this is that file with them as Setup wrote them (a test holds the
+# two together).
+MENU_SETUP_SHA256 = ("f44dd1e7985513c3353c39c21a302c2d3b2ae35b7e152cc9cbe0a381ff944ded",)
+MENU_SETUP_DEFAULT = b"ReactOS_KdSerial"
 MENU_RESULT_SHA256 = "ff8e138bcc90f5f23f081ad4ed622ff25bdd51cf5b650189304f5a8e1c07094e"
 MENU_TIMEOUT = 10
 # Named as ReactOS names its own entries ("ReactOS", "ReactOS (Debug)"); the stock "ReactOS" entry is the fallback.
@@ -47,6 +52,22 @@ DISPLAY = (
 	"SelectedTextColor=Black",
 	f"TimeText=Starting {ENTRY_NAME} in %d s",
 )
+
+
+def setup_written_menu(golden_menu: bytes) -> bytes:
+	"""The `freeldr.ini` Setup writes, made from the golden disk's copy (where `install` put the normal default entry and delay back):
+	the debugger entry as the default and a delay of 0, in the same lines."""
+	lines = golden_menu.replace(b"\r", b"").split(b"\n")
+	out = []
+	for line in lines:
+		if line.startswith(b"DefaultOS="):
+			line = b"DefaultOS=" + MENU_SETUP_DEFAULT
+		elif line.startswith(b"TimeOut="):
+			line = b"TimeOut=0"
+		out.append(line)
+	if out and out[-1] == b"":
+		out.pop()
+	return b"".join(line + b"\r\n" for line in out)
 
 
 def afterglow_menu(stock: bytes) -> bytes:

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from iso_fixtures import make_tree, stock_sums
 
-from reactos_liminal import install, isotree
+from reactos_liminal import install, isotree, patch_boot
 from reactos_liminal.cli import main
 from reactos_liminal.install import (
 	InstallError,
@@ -67,6 +67,13 @@ def test_installed_freeldr_gets_the_normal_entry_and_delay():
 	assert fixed == b'[FREELOADER]\r\nDefaultOS=ReactOS\r\nTimeOut=3\r\n\r\n[Operating Systems]\r\nReactOS="ReactOS"\r\n'
 	assert fix_installed_freeldr(fixed) == fixed
 	assert fix_installed_freeldr(broken.replace(b"\r\n", b"\n")) == fixed
+
+
+def test_the_file_setup_writes_is_the_golden_menu_with_the_debugger_entry_and_no_delay():
+	"""`setup_written_menu` undoes `fix_installed_freeldr` for the one file a disc install leaves on the disk (seen in the first real run)."""
+	written = b'[FREELOADER]\r\nTimeOut=0\r\nDefaultOS=ReactOS_KdSerial\r\n\r\n[Operating Systems]\r\nReactOS="ReactOS"\r\n'
+	assert patch_boot.setup_written_menu(fix_installed_freeldr(written)) == written
+	assert fix_installed_freeldr(patch_boot.setup_written_menu(fix_installed_freeldr(written))) == fix_installed_freeldr(written)
 
 
 def test_the_key_follows_what_shapes_the_disk(fake_iso_recipe, monkeypatch, tmp_path):

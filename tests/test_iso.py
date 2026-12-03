@@ -130,7 +130,9 @@ def test_the_cabinet_holds_the_manifest_files_and_the_first_logon_files(world):
 	listing = text(build(world), "i386/afterglow.inf")
 	for name in ("afterglow.msstyles", "agmsgina.dll", "AGSETUP.CMD", "NOTICE.TXT", "CHANGES.TXT", "inside_cabinet.dll", "Dusk melody.wav"):
 		assert name in listing, name
-	assert "\\Sounds" in listing and "Afterglow" in listing
+	assert "Afterglow" in listing and "Afterglow\\outside" in listing
+	# Setup 0.4.16 makes a folder outside the system folder and copies nothing into it, so no cabinet folder names one.
+	assert '"\\Sounds"' not in listing
 	assert "freeldr.ini" not in listing.lower()  # a root file the cabinet cannot hold
 
 
