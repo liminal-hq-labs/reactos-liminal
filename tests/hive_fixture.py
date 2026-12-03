@@ -7,7 +7,10 @@ import struct
 
 REG_SZ = 1
 REG_EXPAND_SZ = 2
+REG_BINARY = 3
 REG_DWORD = 4
+REG_MULTI_SZ = 7
+BIG_DATA_BLOCK = 0x3FD8
 
 
 def sz(text: str) -> tuple[int, bytes]:
@@ -16,6 +19,18 @@ def sz(text: str) -> tuple[int, bytes]:
 
 def expand(text: str) -> tuple[int, bytes]:
 	return REG_EXPAND_SZ, (text + "\0").encode("utf-16-le")
+
+
+def dword(number: int) -> tuple[int, bytes]:
+	return REG_DWORD, struct.pack("<I", number)
+
+
+def binary(data: bytes) -> tuple[int, bytes]:
+	return REG_BINARY, data
+
+
+def multi(*texts: str) -> tuple[int, bytes]:
+	return REG_MULTI_SZ, ("\0".join(texts) + "\0\0").encode("utf-16-le")
 
 
 class _Cells:
@@ -35,6 +50,10 @@ def _key(cells: _Cells, name: str, values: dict, children: dict, parent: int) ->
 		encoded = value_name.encode("ascii")
 		if len(data) <= 4:
 			length_field, data_offset = len(data) | 0x80000000, struct.unpack("<I", data.ljust(4, b"\0"))[0]
+		elif len(data) > BIG_DATA_BLOCK:
+			blocks = [cells.add(data[start : start + BIG_DATA_BLOCK]) for start in range(0, len(data), BIG_DATA_BLOCK)]
+			block_list = cells.add(b"".join(struct.pack("<I", block) for block in blocks))
+			length_field, data_offset = len(data), cells.add(b"db" + struct.pack("<HI", len(blocks), block_list))
 		else:
 			length_field, data_offset = len(data), cells.add(data)
 		body = b"vk" + struct.pack("<HIIIH", len(encoded), length_field, data_offset, kind, 1) + bytes(2) + encoded

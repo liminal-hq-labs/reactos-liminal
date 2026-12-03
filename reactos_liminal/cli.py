@@ -12,6 +12,7 @@ from . import __version__, doctor
 from . import sounds as sounds_module
 from .afterglow import fetch_afterglow
 from .audit import audit_for_recipe, audit_image
+from .compare import add_compare_parser
 from .fetch import FetchError, fetch_iso
 from .hashing import SumsError, check_sums, sums_text
 from .image import ImageError, build_image, plan_image, trim_image
@@ -500,6 +501,8 @@ def build_parser() -> argparse.ArgumentParser:
 		help="fail on any dead entry; by default only shortcuts, Run keys, the Winlogon shell and control panel applets fail",
 	)
 	sub.set_defaults(func=_cmd_audit)
+
+	add_compare_parser(commands, _add_work)
 
 	sub = commands.add_parser("parts", help="split an image into zstd parts for v86, with a manifest")
 	sub.add_argument("recipe", help="recipe TOML file (supplies the part size and level)")
