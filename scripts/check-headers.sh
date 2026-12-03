@@ -32,9 +32,10 @@ fi
 while IFS= read -r f; do
 	[ -f "$f" ] || continue
 	is_candidate "$f" || continue
-	if ! head -n 10 "$f" | grep -q 'SPDX-License-Identifier: Apache-2.0 OR MIT'; then
+	top="$(head -n 10 "$f")"
+	if ! grep -q 'SPDX-License-Identifier: Apache-2.0 OR MIT' <<<"$top"; then
 		missing+=("$f")
-	elif ! head -n 10 "$f" | grep -q '(c) Copyright 2026 Liminal HQ, Scott Morris'; then
+	elif ! grep -q '(c) Copyright 2026 Liminal HQ, Scott Morris' <<<"$top"; then
 		missing+=("$f (copyright line)")
 	fi
 done <<<"$list"

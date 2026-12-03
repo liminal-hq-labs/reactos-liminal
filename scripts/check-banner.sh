@@ -57,8 +57,9 @@ fi
 size="$(wc -c <"$banner")"
 [ "$size" -le "$max_bytes" ] || err "size ${size} bytes is over ${max_bytes}"
 
-head -n 12 "$banner" | grep -q 'SPDX-License-Identifier: Apache-2.0 OR MIT' || err "missing the SPDX licence line"
-head -n 12 "$banner" | grep -q '(c) Copyright 2026 Liminal HQ, Scott Morris' || err "missing the copyright line"
+banner_top="$(head -n 12 "$banner")"
+grep -q 'SPDX-License-Identifier: Apache-2.0 OR MIT' <<<"$banner_top" || err "missing the SPDX licence line"
+grep -q '(c) Copyright 2026 Liminal HQ, Scott Morris' <<<"$banner_top" || err "missing the copyright line"
 grep -q '<title' "$banner" || err "missing <title>"
 grep -q '<desc' "$banner" || err "missing <desc>"
 grep -q 'role="img"' "$banner" || err 'missing role="img"'
