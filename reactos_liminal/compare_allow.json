@@ -53,6 +53,21 @@
 		},
 		{
 			"applies": "path",
+			"pattern": "Afterglow/*",
+			"reason": "The first-logon step's log and marker folder (C:\\Afterglow) exists only on a disc install"
+		},
+		{
+			"applies": "path",
+			"pattern": "ReactOS/Afterglow/*",
+			"reason": "The first-logon step's own files (AGSETUP.CMD, the registry files, the shortcut links and the boot menus) are carried by the second cabinet of the disc, not by the image"
+		},
+		{
+			"applies": "path",
+			"pattern": "ReactOS/Installer/*.msi",
+			"reason": "The Windows Installer cache names each copied package with a random four-digit hex name, different on every install"
+		},
+		{
+			"applies": "path",
 			"pattern": "Documents and Settings/*/Recent/*",
 			"reason": "Recently used lists change with every session"
 		},

@@ -251,6 +251,20 @@ def test_the_allow_list_suppresses_what_may_differ_and_counts_it(tmp_path):
 	assert {"ReactOS/Temp/*", "*agsetup*", "ReactOS/Prefetch/*"} <= set(report.allowed) and report.allowed["*agsetup*"] == 1
 
 
+def test_the_first_logon_files_and_the_installer_cache_names_may_differ(tmp_path):
+	"""What a disc install leaves that the `rl image` disk does not have: the first-logon folders and files, and the Windows Installer
+	cache's random package names (seen in the first real parity run)."""
+	first = make_disk(tmp_path, "a.img", extra=["ReactOS/Installer/3ff6.msi"])
+	second = make_disk(
+		tmp_path,
+		"b.img",
+		extra=["Afterglow/agsetup.log", "ReactOS/Afterglow/AGSETUP.CMD", "ReactOS/Afterglow/lnk/LNK01.LNK", "ReactOS/Installer/453c.msi"],
+	)
+	report = compare_images(first, second)
+	assert report.ok, report.mismatches
+	assert {"Afterglow/*", "ReactOS/Afterglow/*", "ReactOS/Installer/*.msi"} <= set(report.allowed)
+
+
 def test_an_allow_file_adds_to_the_shipped_list_and_a_registry_pattern_covers_values(tmp_path):
 	first = make_disk(tmp_path, "a.img", extra=["Logs/run.txt"])
 	second = make_disk(tmp_path, "b.img", software=software_hive(afterglow=9))
