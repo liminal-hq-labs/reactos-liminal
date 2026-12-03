@@ -55,8 +55,9 @@ def test_only_the_publish_job_can_write_and_the_tag_is_the_only_gate():
 	publish = RELEASE.split("\n  publish:\n", 1)[1]
 	assert "contents: write" in publish
 	assert "environment:" not in RELEASE
-	assert "needs: [plan, build, source]" in publish
+	assert "needs: [plan, assemble]" in publish
 	assert "gh release create" in publish
+	assert "contents: write" not in RELEASE.split("\n  publish:\n", 1)[0]
 
 
 def test_a_release_build_requires_kvm_and_artefacts_are_kept_seven_days():
@@ -95,3 +96,22 @@ def test_v0_1_0_publishes_no_iso():
 	assert ".iso" not in RELEASE
 	notes = (REPO / "docs" / "releases" / "0.1.0.md").read_text()
 	assert "later release" in notes and "No install ISO yet" in notes
+
+
+def test_a_dispatch_is_a_dry_run_unless_asked_and_only_publish_is_skipped_by_it():
+	triggers = RELEASE.split("permissions:", 1)[0]
+	assert "dry_run:" in triggers and "type: boolean" in triggers and "default: true" in triggers
+	assert 'if [ "$INPUT_DRY_RUN" != "false" ]; then publish=false; fi' in RELEASE
+	publish = RELEASE.split("\n  publish:\n", 1)[1]
+	assert "if: needs.plan.outputs.publish == 'true'" in publish
+	# Everything before publish is read-only: it builds, assembles and uploads artefacts but creates no tag and no release.
+	before = RELEASE.split("\n  publish:\n", 1)[0]
+	assert "gh release" not in before and "git tag" not in before and "git push" not in before
+	assert "name: release-assets" in before and "$GITHUB_STEP_SUMMARY" in before and "Dry run:" in before
+
+
+def test_the_tag_shape_is_checked_by_the_tested_code_and_a_candidate_is_a_prerelease():
+	assert "./rl release-plan" in RELEASE
+	publish = RELEASE.split("\n  publish:\n", 1)[1]
+	assert "--prerelease --latest=false" in publish and "--latest" in publish
+	assert "release candidate" in publish
