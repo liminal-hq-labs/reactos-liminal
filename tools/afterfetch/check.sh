@@ -67,7 +67,7 @@ echo "check: ok: $(wc -c < "$exe") bytes, imports $(wc -l <<< "$got"), subsystem
 if [ "${1:-}" = "--reproducible" ]; then
 	second="$(mktemp -d)"
 	trap 'rm -rf "$work" "$second"' EXIT
-	cp -r . "$second/src"
+	cp -R . "$second/src"
 	rm -rf "$second/src/dist" "$second/src/target"
 	(cd "$second/src" && CARGO_TARGET_DIR="$second/target" ./build.sh "$second/dist" > /dev/null)
 	cmp "$exe" "$second/dist/afterfetch.exe" || fail "two builds in different directories differ"
