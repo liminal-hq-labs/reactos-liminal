@@ -4,7 +4,9 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 #
 # Runs on dispatch, on a pull request that touches the pipeline, and when release.yml calls it; not on every push. The remastered ISO
-# (`rl iso`) is not built here: v0.1.0 does not publish it.
+# (`rl iso`) is built only when the `iso` input is on, which release.yml turns on (RL-87): it is about 500 MB and takes a few minutes, so
+# a pull request or a plain dispatch does not build it. The ISO is the published disc only; the install CD (which carries the unattended
+# answers) is never built here.
 #
 # The job runs on the plain Ubuntu runner and installs its tools with apt, rather than in a shared Liminal HQ image. `ci-dos` carries
 # QEMU and mtools but not xorriso, zstd, the LLVM resource compiler and linker or pinned numpy and Pillow, and it is a DJGPP and Rust image
@@ -17,6 +19,10 @@ on:
     inputs:
       require-kvm:
         description: Fail instead of skipping the QEMU stages when the runner has no /dev/kvm
+        type: boolean
+        default: false
+      iso:
+        description: Also build the Afterglow ISO (about 500 MB) and upload it as the `iso` artefact
         type: boolean
         default: false
   pull_request:
@@ -37,6 +43,10 @@ on:
         description: Fail instead of skipping the QEMU stages when the runner has no /dev/kvm
         type: boolean
         default: true
+      iso:
+        description: Also build the Afterglow ISO (about 500 MB) and upload it as the `iso` artefact
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -72,6 +82,7 @@ jobs:
             echo "RL_WORK=${RUNNER_TEMP}/rl-work"
             echo "DIST=${RUNNER_TEMP}/dist"
             echo "GOLDEN_CACHE=${RUNNER_TEMP}/golden-cache"
+            echo "ISO_DIR=${RUNNER_TEMP}/iso-out"
           } >> "$GITHUB_ENV"
 
       - name: Install the tools
@@ -236,6 +247,31 @@ jobs:
           ./rl parts "$RECIPE" "$RL_WORK/images/afterglow.img" --work "$RL_WORK" --out "$DIST/parts"
           echo "parts=$((SECONDS - started))" >> "$RUNNER_TEMP/timings"
 
+      # The published disc, from the finished image. It is written twice and the two files must be byte for byte the same (SPEC.md); the
+      # tools are the ones the build installed, and a writer or cabinet tool other than the recipe's pin is a warning, because only the
+      # bytes change. The install CD (`--install-cd`, with the unattended answers) is never made here.
+      - name: Build the Afterglow ISO
+        id: iso
+        if: inputs.iso && steps.parts.outcome == 'success'
+        run: |
+          started=$SECONDS
+          doctor="$(./rl doctor)"
+          echo "$doctor" | grep -E 'ISO writer|cabinet writer|gcab|genisoimage|mkisofs' || true
+          if echo "$doctor" | grep -q '^differs'; then
+            echo "::warning title=Unpinned ISO tools::$(echo "$doctor" | grep '^differs' | tr '\n' ' ')"
+          fi
+          command -v gcab >/dev/null || { echo "::error title=No gcab::the ISO's second cabinet needs gcab"; exit 1; }
+          ./rl iso "$RECIPE" --work "$RL_WORK"
+          ./rl iso "$RECIPE" --work "$RL_WORK" --out "$RL_WORK/dist/again.iso"
+          cmp "$RL_WORK/dist/afterglow-remaster.iso" "$RL_WORK/dist/again.iso"
+          ./rl iso-check "$RL_WORK/dist/afterglow-remaster.iso"
+          mkdir -p "$ISO_DIR"
+          mv "$RL_WORK/dist/afterglow-remaster.iso" "$ISO_DIR/afterglow-remaster.iso"
+          ./rl hash "$ISO_DIR" --base "$ISO_DIR" --out "$RUNNER_TEMP/ISO.SHA256SUMS"
+          mv "$RUNNER_TEMP/ISO.SHA256SUMS" "$ISO_DIR/ISO.SHA256SUMS"
+          ./rl hash --check "$ISO_DIR/ISO.SHA256SUMS" --base "$ISO_DIR"
+          echo "iso=$((SECONDS - started))" >> "$RUNNER_TEMP/timings"
+
       - name: Write the licences page and the manifest
         id: outputs
         if: steps.parts.outcome == 'success'
@@ -281,6 +317,17 @@ jobs:
         with:
           name: v86-parts
           path: ${{ env.DIST }}/parts
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      # About 450 MB, so it is its own artefact and only when asked for. The ISO holds ReactOS binaries: seven days, as RL-11.2 decides.
+      - name: Upload the ISO
+        if: inputs.iso && steps.iso.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iso
+          path: ${{ env.ISO_DIR }}
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
