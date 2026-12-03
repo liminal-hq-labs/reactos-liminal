@@ -38,6 +38,7 @@ def test_base_recipe_loads_with_pinned_inputs(base_recipe_path):
 		"afterglow.toolbar-bitmaps",
 		"afterglow.dialog-bitmaps",
 		"afterglow.colours",
+		"afterglow.textmode",
 		"afterglow.boot",
 	]
 	assert recipe.section("trim", "profile") == "none"  # the full ReactOS; the compact recipe sets "base"
@@ -100,7 +101,7 @@ def test_unknown_trim_profile_and_patcher_are_refused(base_recipe_path, tmp_path
 	with pytest.raises(RecipeError, match="trim.profile"):
 		load(write(tmp_path, "trim.toml", text))
 	text = base_recipe_path.read_text().replace(
-		'list = [\n\t"afterglow.pointers",\n\t"afterglow.start",\n\t"afterglow.logon",\n\t"afterglow.icons",\n\t"afterglow.cpl-icons",\n\t"afterglow.program-icons",\n\t"afterglow.dialog-icons",\n\t"afterglow.map-icons",\n\t"afterglow.toolbar-bitmaps",\n\t"afterglow.dialog-bitmaps",\n\t"afterglow.colours",\n\t"afterglow.boot",\n]',
+		'list = [\n\t"afterglow.pointers",\n\t"afterglow.start",\n\t"afterglow.logon",\n\t"afterglow.icons",\n\t"afterglow.cpl-icons",\n\t"afterglow.program-icons",\n\t"afterglow.dialog-icons",\n\t"afterglow.map-icons",\n\t"afterglow.toolbar-bitmaps",\n\t"afterglow.dialog-bitmaps",\n\t"afterglow.colours",\n\t"afterglow.textmode",\n\t"afterglow.boot",\n]',
 		'list = ["made.up"]',
 	)
 	with pytest.raises(RecipeError, match="patchers.list"):
@@ -289,16 +290,29 @@ def test_the_compact_recipe_has_the_same_patch_list_as_the_base_recipe(base_reci
 	assert load(compact_recipe_path).section("patchers", "list") == load(base_recipe_path).section("patchers", "list")
 
 
-def test_the_iso_table_defaults_to_the_pinned_writer_and_the_official_label(base_recipe_path):
+def test_the_base_recipe_labels_the_disc_afterglow_and_the_defaults_are_the_official_label(base_recipe_path, fake_iso_recipe):
 	from reactos_liminal.recipe import ISO_EPOCH, ISO_WRITER_PIN
 
 	iso = load(base_recipe_path).section("iso")
 	assert iso == {
 		"writer": ISO_WRITER_PIN,
-		"volume": "ReactOS",
+		"volume": "Afterglow",
 		"epoch": ISO_EPOCH,
 		"exclude_reg": ["ac97-preinstall", "ac97-volume-control"],
+		"live_wallpapers": True,
+		"setup_theme": "afterglow",
 	}
+	assert fake_iso_recipe[0].section("iso")["volume"] == "ReactOS"
+
+
+def test_the_live_wallpapers_and_setup_theme_are_checked(base_recipe_path, tmp_path):
+	path = tmp_path / "r.toml"
+	path.write_text(f'[recipe]\nname = "x"\nextends = "{base_recipe_path}"\n[iso]\nlive_wallpapers = false\nsetup_theme = "stock"\n')
+	assert load(path).section("iso", "live_wallpapers") is False and load(path).section("iso", "setup_theme") == "stock"
+	for bad in ('live_wallpapers = "no"', 'setup_theme = "classic"'):
+		path.write_text(f'[recipe]\nname = "x"\nextends = "{base_recipe_path}"\n[iso]\n{bad}\n')
+		with pytest.raises(RecipeError, match="iso"):
+			load(path)
 
 
 def test_exclude_reg_takes_setting_file_names_and_refuses_anything_else(base_recipe_path, tmp_path):

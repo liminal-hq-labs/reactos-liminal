@@ -13,7 +13,7 @@ A release of "Afterglow for ReactOS — unofficial remaster by Liminal HQ Labs" 
 - **`licences.md`**, the licences page for this build ([licences.md](licences.md) is the committed copy).
 - **The source:** `reactos-liminal-vX.Y.Z-source.tar.gz` (this repository at the release commit, with the recipe, the tools and the patches) and `SOURCE.txt` (the ReactOS source by tag and commit, the WineVDM pointer and the written offer).
 
-**No ISO in v0.1.0.** The owner decided on 2026-11-26 that the remastered ISO waits for a later release: today it is the stock ReactOS disc with the licence texts, notice and list of changes added, which is not worth shipping, and Setup is not themed yet. `rl iso` is built and tested, and the ISO will be published once Setup theming gives it something of its own. Until then neither workflow builds or attaches it.
+**No ISO in v0.1.0.** The owner decided on 2026-11-26 that the remastered ISO waits for a later release: today it is the stock ReactOS disc with the licence texts, notice and list of changes added, which is not worth shipping, and Setup is not themed yet. `rl iso` is built and tested, and the ISO will be published once Setup theming gives it something of its own. Until then neither workflow builds or attaches it. The assembly is complete (`rl iso` writes the Afterglow disc from the finished image, `rl iso --install-cd` the test install CD; [iso.md](iso.md#assembly)); wiring it into `release.yml` is a later package and the owner's go.
 
 The release body is `docs/releases/X.Y.Z.md`, which must exist and be non-empty. Releases are not immutable (RL-11.1), but a published release's assets are never edited: a fix is a new release.
 

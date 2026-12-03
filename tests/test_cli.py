@@ -121,3 +121,15 @@ def test_doctor_lists_the_cabinet_tools_as_optional():
 	by_name = {tool.name: tool for tool in doctor.TOOLS}
 	assert by_name["gcab"].required is False and by_name["cabextract"].required is False
 	assert by_name["mkisofs"].alternative == "genisoimage" and by_name["mkisofs"].required
+
+
+def test_rl_iso_refuses_an_image_without_its_manifest_before_any_slow_step(tmp_path, monkeypatch, capsys):
+	from reactos_liminal import cli
+
+	monkeypatch.setattr(cli, "fetch_afterglow", lambda *args, **kwargs: pytest.fail("the Afterglow source was fetched"))
+	image = tmp_path / "x.img"
+	image.write_bytes(b"x")
+	code = main(["iso", str(REPO / "recipes" / "afterglow.toml"), "--work", str(tmp_path / "work"), "--image", str(image)])
+	assert code == 2 and "rl image" in capsys.readouterr().err
+	code = main(["iso", str(REPO / "recipes" / "afterglow.toml"), "--work", str(tmp_path / "work"), "--image", str(image), "--install-cd"])
+	assert code == 2

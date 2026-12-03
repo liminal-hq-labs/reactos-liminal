@@ -20,12 +20,14 @@
 	},
 	"iso": {
 		"writer": "genisoimage 1.1.11",
-		"volume": "ReactOS",
+		"volume": "Afterglow",
 		"epoch": 1756425600,
 		"exclude_reg": [
 			"ac97-preinstall",
 			"ac97-volume-control"
 		],
+		"live_wallpapers": true,
+		"setup_theme": "afterglow",
 		"cabinet_writer": "gcab 1.6"
 	},
 	"answers_sha256": "5d21e2cf6c563931101f548ae31d48a3d4155c77c27021d2e6655c1200605dd5",
@@ -68,6 +70,9 @@
 		"scheme": true,
 		"samples": true,
 		"pins_sha256": "ee6be406c4a042719901bc7fd1165eefe9856c2e9d6663e44cc0d82e08f1fd01"
+	},
+	"patcher_files": {
+		"textmode_palette": "bde02cf9bfe673efc8be3175c67182f58fae84753e5f92796d1929acd1b720b6"
 	},
 	"builds": {
 		"afterfetch": "63d628cb4eecd0c5734a5c504bfd97ca2ec307c412fd2f8f10aae13f2fd5d4a2",

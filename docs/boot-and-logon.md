@@ -49,7 +49,7 @@ The palette is `reactos_liminal/textmode_palette.json`: navy background, cream t
 
 **Limits.** 16 colours, six bits per channel, so each channel shows as `(value >> 2) << 2` with the low two bits set when the six-bit value is odd. No glyph, string or layout changes, and the CP437 box characters are ReactOS's. Rendering is not checked in this change; the screenshot guard for it is a separate package.
 
-**Off switch.** Leave `afterglow.textmode` out of the recipe's `patchers.list` (it is not in the base recipes yet): the stock blue returns.
+**Off switch.** Leave `afterglow.textmode` out of the recipe's `patchers.list` (the base recipes list it, RL-85.4): the stock blue returns, on the installed disk and on the disc.
 
 ## The boot guard
 
