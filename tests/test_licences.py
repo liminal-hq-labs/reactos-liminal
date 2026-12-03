@@ -163,3 +163,20 @@ def test_the_cli_writes_the_page(tmp_path, capsys):
 	out = tmp_path / "licences.md"
 	assert main(["licences", str(REPO / "recipes" / "afterglow.toml"), "--out", str(out)]) == 0
 	assert out.read_text().startswith("# Licences")
+
+
+def test_the_winevdm_build_and_gecko_are_named_in_the_offer():
+	offer = "\n".join(licences.source_offer_lines())
+	assert licences.WINEVDM_COMMIT in offer and "Gecko" not in offer  # the image's offer; the disc's notice names Gecko
+	assert (
+		len(licences.WINEVDM_COMMIT) == 40 and len(licences.WINEVDM_INSTALLER_SHA256) == 64 and len(licences.GECKO_INSTALLER_SHA256) == 64
+	)
+	assert f"{licences.WINEVDM_URL}/tree/{licences.WINEVDM_COMMIT}" == licences.WINEVDM_SOURCE_URL
+
+
+def test_the_disc_notice_is_ascii_and_credits_every_stock_wallpaper():
+	text = licences.disc_notice_text()
+	text.encode("ascii")
+	for name, licence, _author, _origin in licences.WALLPAPER_CREDITS:
+		assert f"{name}: {licence}" in text
+	assert {licence for _name, licence, _a, _o in licences.WALLPAPER_CREDITS} >= {"CC-BY-NC-3.0", "CC0-1.0", "CC-BY-SA-4.0", "CC-BY-4.0"}

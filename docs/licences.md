@@ -40,7 +40,7 @@ The `LICENSES` folder on the image holds these texts. The official ISO carries n
 ## Source code
 
 - **ReactOS 0.4.16:** tag `0.4.16-release` (commit `822e8647792a2c43f033e3e00ed273d59f163c7b`) of <https://github.com/reactos/reactos>.
-- **WineVDM (otvdm):** <https://github.com/otya128/winevdm>, the release installed on the image.
+- **WineVDM (otvdm):** <https://github.com/otya128/winevdm> at commit `bc73d62b3da399efc76796f659eff85e2e7e9a45` (<https://github.com/otya128/winevdm/tree/bc73d62b3da399efc76796f659eff85e2e7e9a45>): the build ReactOS 0.4.16's `winevdm_setup.exe` installs, linked on 2021-11-18 after v0.8.1.
 - **ReactOS Liminal:** the recipe, the tools and the patches at <https://github.com/liminal-hq-labs/reactos-liminal>, at the release's tag.
 - **Release archive:** each release attaches a corresponding-source archive with its SHA-256.
 - **Written offer:** if you received the system without that archive, ask at <https://github.com/liminal-hq-labs/reactos-liminal/issues>; the offer is valid for three years from receipt and for as long as the release stays available.

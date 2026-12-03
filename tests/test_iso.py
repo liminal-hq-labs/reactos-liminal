@@ -13,9 +13,18 @@ from iso_fixtures import have_writer
 from live_fixtures import ADDED, PATCHED, sha
 
 from reactos_liminal import iso as iso_module
-from reactos_liminal import patch_textmode
+from reactos_liminal import licences, patch_textmode
 from reactos_liminal.fetch import FetchError
-from reactos_liminal.iso import IsoError, assemble_tree, build_iso, install_answers, load_image_manifest, nonce_for, read_disc_file
+from reactos_liminal.iso import (
+	IsoError,
+	assemble_tree,
+	build_iso,
+	check_published_disc,
+	install_answers,
+	load_image_manifest,
+	nonce_for,
+	read_disc_file,
+)
 from reactos_liminal.isobuild import detect_writer, freeldr_lookup, read_primary_tree, remove_tree, write_iso
 from reactos_liminal.isotree import apply_install, changed_files, check_no_answers, stock_tree
 from reactos_liminal.mtools import FatImage
@@ -118,6 +127,29 @@ def test_the_answers_are_not_on_the_published_disc_and_the_shell_names_the_after
 	assert "UnattendSetupEnabled = no" in unattend and "[GuiRunOnce]" not in unattend.replace(";[GuiRunOnce]", "")
 	assert 'CustomDefaultThemeFile = "%WINDIR%\\Resources\\Themes\\Afterglow\\afterglow.msstyles"' in unattend
 	assert "x.msstyles" not in unattend
+
+
+def test_the_disc_notice_credits_what_the_cabinet_carries(world):
+	notice = text(build(world), "NOTICE.txt")
+	assert "On this install disc" in notice and notice.count("On this install disc") == 1
+	for phrase in (
+		"Backwoods.jpg: CC-BY-NC-3.0",
+		'Forum user "Angelus"',
+		"Wine Gecko 2.40",
+		"wine-mozilla-2.40-src.tar.bz2",
+		licences.WINEVDM_COMMIT,
+	):
+		assert phrase in notice, phrase
+	assert "\r\n" in notice and "\n" not in notice.replace("\r\n", "")  # Windows line ends, as the rest of the file
+
+
+def test_a_written_published_disc_passes_the_release_check_and_the_install_cd_does_not(world):
+	out = build(world)
+	assert any("check_no_answers" in line for line in check_published_disc(out))
+	install = world["work"] / "iso" / "test-install-cd.iso"
+	build_iso(world["recipe"], world["work"], world["image"], install, install_cd=True)
+	with pytest.raises(Exception, match="not the stock|install CD"):
+		check_published_disc(install)
 
 
 def test_setup_stops_copying_the_stock_wallpapers_the_image_removed(world):

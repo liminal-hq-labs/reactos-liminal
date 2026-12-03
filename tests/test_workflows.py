@@ -91,11 +91,44 @@ def test_the_release_notes_for_the_first_release_exist_and_say_unofficial():
 	assert "unofficial" in notes.lower() and "not made, endorsed or supported by the ReactOS Project" in notes
 
 
-def test_v0_1_0_publishes_no_iso():
-	assert "./rl iso" not in BUILD and "remaster.iso" not in BUILD
-	assert ".iso" not in RELEASE
-	notes = (REPO / "docs" / "releases" / "0.1.0.md").read_text()
-	assert "later release" in notes and "No install ISO yet" in notes
+def test_the_release_builds_checks_and_attaches_the_published_iso_never_the_install_cd():
+	# The build makes the ISO only when asked, and the release asks.
+	assert re.search(r"^\s+iso:\n\s+description:.*\n\s+type: boolean\n\s+default: false", BUILD, re.MULTILINE)
+	assert "iso: true" in RELEASE.split("\n  build:\n", 1)[1].split("\n  source:\n", 1)[0]
+	assert './rl iso "$RECIPE"' in BUILD and "if: inputs.iso && steps.parts.outcome == 'success'" in BUILD
+	assert not re.search(r"rl iso[^\n]*--install-cd", BUILD + RELEASE) and "install-cd.iso" not in BUILD + RELEASE
+	# Written twice and compared, then checked for the unattended answers in the build and again on the file that is attached.
+	assert 'cmp "$RL_WORK/dist/afterglow-remaster.iso" "$RL_WORK/dist/again.iso"' in BUILD
+	assert "./rl iso-check" in BUILD and "./rl iso-check" in RELEASE
+	assert BUILD.index("./rl iso-check") < BUILD.index("name: Upload the ISO")
+	# The attached file has the house name, is covered by SHA256SUMS (written over every asset) and is kept seven days like the rest.
+	assert 'Afterglow-for-ReactOS-${TAG}-i386.iso"' in RELEASE
+	assert RELEASE.index('Afterglow-for-ReactOS-${TAG}-i386.iso"') < RELEASE.index('./rl hash "$assets"')
+	assert "name: iso" in BUILD and "name: iso" in RELEASE and "about 500 MB" in RELEASE
+	publish = RELEASE.split("\n  publish:\n", 1)[1]
+	assert "release/assets/*" in publish  # every asset, the ISO among them
+
+
+def test_the_pipeline_tools_the_iso_needs_are_installed_with_the_others():
+	install = BUILD.split("- name: Install the tools", 1)[1].split("- name: Enable KVM", 1)[0]
+	assert "genisoimage" in install and "gcab" in install and "xorriso" in install and "./rl doctor" in install
+
+
+def test_the_release_names_the_winevdm_build_and_gecko_the_licence_files_name():
+	assert f"WINEVDM_SOURCE_COMMIT: {licences.WINEVDM_COMMIT}" in RELEASE
+	assert f"WINEVDM_SOURCE_URL: {licences.WINEVDM_URL}" in RELEASE
+	assert f"GECKO_SOURCE_URL: {licences.GECKO_SOURCE_URL}" in RELEASE and f"GECKO_VERSION: '{licences.GECKO_VERSION}'" in RELEASE
+	assert "${WINEVDM_SOURCE_COMMIT}" in RELEASE and "${GECKO_SOURCE_URL}" in RELEASE
+
+
+def test_the_candidate_notes_say_what_was_and_was_not_checked_and_the_final_notes_name_the_iso():
+	candidate = (REPO / "docs" / "releases" / "0.1.0-rc.1.md").read_text()
+	assert "not made, endorsed or supported by the ReactOS Project" in candidate
+	assert "Afterglow-for-ReactOS-v0.1.0-rc.1-i386.iso" in candidate and "interactive" in candidate.lower()
+	for limit in ("QEMU only", "VirtualBox", "USB", "UEFI", "No interactive install", "One locale"):
+		assert limit in candidate, limit
+	final = (REPO / "docs" / "releases" / "0.1.0.md").read_text()
+	assert "Afterglow-for-ReactOS-v0.1.0-i386.iso" in final and "No install ISO yet" not in final
 
 
 def test_a_dispatch_is_a_dry_run_unless_asked_and_only_publish_is_skipped_by_it():

@@ -17,7 +17,7 @@ from .fetch import FetchError, fetch_iso
 from .hashing import SumsError, check_sums, sums_text
 from .image import ImageError, build_image, plan_image, trim_image
 from .install import InstallError, golden_path, plan_install, run_install
-from .iso import IsoError, build_iso, load_image_manifest, stock_menus_from_golden
+from .iso import IsoError, build_iso, check_published_disc, load_image_manifest, stock_menus_from_golden
 from .isobuild import IsoBuildError
 from .licences import LicenceError, licences_page
 from .lock import REQUIRABLE, LockError, cache_keys, failures, verify, write_lock
@@ -141,6 +141,13 @@ def _cmd_iso(args: argparse.Namespace) -> int:
 			stock_menus=menus,
 		)
 	)
+	return 0
+
+
+def _cmd_iso_check(args: argparse.Namespace) -> int:
+	iso = Path(args.iso)
+	for line in check_published_disc(iso):
+		print(f"ok  {line}")
 	return 0
 
 
@@ -467,6 +474,12 @@ def build_parser() -> argparse.ArgumentParser:
 	)
 	_add_work(sub)
 	sub.set_defaults(func=_cmd_iso)
+
+	sub = commands.add_parser(
+		"iso-check", help="check a written published ISO from the file alone: no unattended answers, the notices present"
+	)
+	sub.add_argument("iso", help="the ISO to check")
+	sub.set_defaults(func=_cmd_iso_check)
 
 	sub = commands.add_parser(
 		"pin", help="move the Afterglow pin (optional) and refresh every hash that follows from it: tar, style, wallpaper, icon results"

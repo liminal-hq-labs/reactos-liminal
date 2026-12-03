@@ -24,6 +24,30 @@ REACTOS_SOURCE_URL = "https://github.com/reactos/reactos"
 REACTOS_TAG = "0.4.16-release"
 REACTOS_COMMIT = "822e8647792a2c43f033e3e00ed273d59f163c7b"
 WINEVDM_URL = "https://github.com/otya128/winevdm"
+# The WineVDM build ReactOS 0.4.16 installs: `winevdm_setup.exe` inside `reactos.cab` (an Inno Setup program, SHA-256 below) installs
+# otvdm into `Program Files\otvdm`. Its binaries are not the tagged v0.8.1 release's: they were linked on 2021-11-18 between 02:51 and
+# 02:52 UTC, minutes after the upstream commit below (02:47 UTC), which is the last upstream commit before them.
+WINEVDM_COMMIT = "bc73d62b3da399efc76796f659eff85e2e7e9a45"
+WINEVDM_SOURCE_URL = f"{WINEVDM_URL}/tree/{WINEVDM_COMMIT}"
+WINEVDM_INSTALLER_SHA256 = "49d75b3d015569afb9da088a2e666fd4ca5d9ed4cd08cee38e94c14c747465e4"
+GECKO_VERSION = "2.40"
+GECKO_SOURCE_URL = f"https://dl.winehq.org/wine/wine-gecko/{GECKO_VERSION}/wine-mozilla-{GECKO_VERSION}-src.tar.bz2"
+GECKO_INSTALLER_SHA256 = "3cc26670b7f212dc8f3db92b26796df411aeff6892ef081bc461ebbff12fc02c"
+# The credits table of ReactOS 0.4.16's `reactos/Web/Wallpaper/README.txt`, as the official disc carries it. The stock wallpapers stay
+# unchanged inside `i386/reactos.cab` on the remastered disc, so the disc's NOTICE.txt repeats the credits.
+WALLPAPER_CREDITS = (
+	("Backwoods.jpg", "CC-BY-NC-3.0", 'Forum user "Angelus"', "https://reactos.org/forum/viewtopic.php?p=50543#p50543"),
+	("Borealis.jpg", "CC-BY-NC-3.0", 'Forum user "Angelus"', "https://reactos.org/forum/viewtopic.php?p=50543#p50543"),
+	("Borealis Dark.jpg", "CC-BY-NC-3.0", 'Forum user "Angelus"', "https://reactos.org/forum/viewtopic.php?p=50543#p50543"),
+	("Deep Sea.bmp", "CC-BY-NC-3.0", 'Forum user "Angelus"', "https://reactos.org/forum/viewtopic.php?p=50543#p50543"),
+	("Grass.jpg", "CC0-1.0", "Public domain", "https://jira.reactos.org/browse/CORE-8446"),
+	("Mizu.png", "CC-BY-SA-4.0", 'Forum user "Foxlet"', "https://jira.reactos.org/browse/CORE-15783"),
+	("Mizu (4x3).png", "CC-BY-SA-4.0", 'Forum user "Foxlet"', "https://jira.reactos.org/browse/CORE-15783"),
+	("Nebula.jpg", "CC-BY-1.0", "Community member _twotime on Discord", "https://jira.reactos.org/browse/RELEASE-7"),
+	("Polarlicht.jpg", "CC0-1.0", "Public domain", "https://jira.reactos.org/browse/CORE-8446"),
+	("Silhouette.png", "CC-BY-4.0", "Jake Collins", "https://ever3st.com/Graphics/Loot/"),
+	("Silhouette Dark.png", "CC-BY-4.0", "Jake Collins", "https://ever3st.com/Graphics/Loot/"),
+)
 AFTERGLOW_URL = "https://github.com/liminal-hq/afterglow-themes"
 SAVERS_URL = "https://github.com/liminal-hq-labs/afterglow-savers"
 
@@ -183,12 +207,45 @@ def source_offer_lines() -> list[str]:
 	return [
 		"ReactOS 0.4.16 is released under the GNU General Public License, and this system contains ReactOS's code. The complete corresponding source is",
 		f"the ReactOS 0.4.16 source (tag {REACTOS_TAG}, commit {REACTOS_COMMIT}) at {REACTOS_SOURCE_URL}, together with the source of WineVDM",
-		f"({WINEVDM_URL}) and of ReactOS Liminal (the recipe, the tools and the patches) at {PROJECT_URL}. Each release of this remaster attaches",
+		f"(otvdm, commit {WINEVDM_COMMIT}, at {WINEVDM_SOURCE_URL}) and of ReactOS Liminal (the recipe, the tools and the patches) at",
+		f"{PROJECT_URL}. Each release of this remaster attaches",
 		"an archive of that source, with its SHA-256, to the release it belongs to.",
 		"",
 		f"If you received this system without that archive, ask for a copy at {ISSUES_URL}. The offer is valid for three years from the date",
 		"you received this system, and for as long as ReactOS Liminal keeps the release available.",
 	]
+
+
+def disc_notice_text() -> str:
+	"""What the remastered install disc carries that the installed image does not list: ReactOS's own wallpapers, Wine Gecko and the
+	WineVDM installer, all inside `i386/reactos.cab`, which is on the disc exactly as the official disc ships it. Appended to the
+	image's `NOTICE.txt` on the disc, so the credits travel with the files."""
+	lines = [
+		"",
+		"On this install disc",
+		"--------------------",
+		"The disc keeps ReactOS's own cabinet, i386\\reactos.cab, exactly as the official disc ships it. Parts of it are not installed or are",
+		"installed from here, and each keeps its own licence:",
+		"",
+		"ReactOS wallpapers. The cabinet still holds ReactOS's stock wallpapers, unchanged, with their licences; Setup on this disc does not",
+		"copy them, because Afterglow's wallpapers replace them. Credits as the official disc gives them (Angelus.txt in the cabinet says",
+		"that the Angelus wallpapers are CC-BY-NC-3.0, and the Mizu wallpaper is CC-BY-SA-4.0):",
+		"",
+	]
+	lines += [f"  {name}: {licence}, {author}, {origin}" for name, licence, author, origin in WALLPAPER_CREDITS]
+	lines += [
+		"  Nebula was inspired by concept art from community member taisayshello.",
+		"  The Creative Commons Attribution-NonCommercial licence does not allow commercial use of those wallpapers.",
+		"",
+		f"Wine Gecko {GECKO_VERSION}. The cabinet holds wine_gecko-{GECKO_VERSION}-x86.msi (SHA-256 {GECKO_INSTALLER_SHA256}), the browser engine",
+		f"from the Wine project (MPL-2.0 and the licences inside it). Its source is {GECKO_SOURCE_URL}.",
+		"",
+		f"WineVDM (otvdm). The cabinet holds winevdm_setup.exe (SHA-256 {WINEVDM_INSTALLER_SHA256}), an Inno Setup program that Setup runs",
+		f"silently to install WineVDM into Program Files\\otvdm (GPL-2.0, by otya128 and its contributors, {WINEVDM_URL}). The installed",
+		f"build was linked on 2021-11-18, after v0.8.1 and not a tagged release; its source is upstream commit {WINEVDM_COMMIT}",
+		f"({WINEVDM_SOURCE_URL}).",
+	]
+	return to_ascii("\n".join(lines) + "\n")
 
 
 def _absent(recipe: Recipe, component: Component) -> bool:
@@ -238,7 +295,7 @@ def notice_text(recipe: Recipe) -> bytes:
 		"-------",
 		"ReactOS is the work of the ReactOS Team and its contributors; its CREDITS file in the source lists them.",
 		"Much of its user mode comes from the Wine project and its contributors.",
-		f"WineVDM (otvdm) is by otya128 and its contributors ({WINEVDM_URL}).",
+		f"WineVDM (otvdm) is by otya128 and its contributors ({WINEVDM_URL}); the build installed here is commit {WINEVDM_COMMIT}.",
 		f"The Afterglow desktop theme is by Liminal HQ ({AFTERGLOW_URL}).",
 		*([f"The Afterglow screensavers are by Liminal HQ ({SAVERS_URL})."] if "afterglow-savers" in recipe.data.get("builds", {}) else []),
 		f"This remaster is built with ReactOS Liminal ({PROJECT_URL}).",
@@ -400,7 +457,7 @@ def licences_page(recipe: Recipe) -> str:
 		"## Source code",
 		"",
 		f"- **ReactOS 0.4.16:** tag `{REACTOS_TAG}` (commit `{REACTOS_COMMIT}`) of <{REACTOS_SOURCE_URL}>.",
-		f"- **WineVDM (otvdm):** <{WINEVDM_URL}>, the release installed on the image.",
+		f"- **WineVDM (otvdm):** <{WINEVDM_URL}> at commit `{WINEVDM_COMMIT}` (<{WINEVDM_SOURCE_URL}>): the build ReactOS 0.4.16's `winevdm_setup.exe` installs, linked on 2021-11-18 after v0.8.1.",
 		f"- **ReactOS Liminal:** the recipe, the tools and the patches at <{PROJECT_URL}>, at the release's tag.",
 		"- **Release archive:** each release attaches a corresponding-source archive with its SHA-256.",
 		f"- **Written offer:** if you received the system without that archive, ask at <{ISSUES_URL}>; the offer is valid for three years from receipt and for as long as the release stays available.",

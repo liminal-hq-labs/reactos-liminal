@@ -21,7 +21,7 @@
 import dataclasses
 import hashlib
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -48,7 +48,7 @@ from .isotree import (
 	source_epoch,
 	stock_tree,
 )
-from .licences import IMAGE_CHANGES, IMAGE_LICENCE_FOLDER, IMAGE_NOTICE, to_ascii
+from .licences import IMAGE_CHANGES, IMAGE_LICENCE_FOLDER, IMAGE_NOTICE, disc_notice_text, to_ascii
 from .lock import build_lock
 from .log import log
 from .mtools import FatImage, MtoolsError
@@ -63,6 +63,7 @@ STYLE_PATH = f"{INSTALL_DIR}/Resources/Themes/Afterglow/afterglow.msstyles"
 ROOT_REASON = "the cabinet has no folder for the root of the drive"
 DISC_FILES = ("i386/afterglow.cab", "i386/afterglow.inf", "i386/agreg.inf", "freeldr.ini", "i386/unattend.inf", "i386/txtsetup.sif")
 CHANGES_HEADING = "6. Disc changes (the remastered install disc)"
+NOTICE_HEADING = "On this install disc"
 
 
 class IsoError(IsoBuildError):
@@ -312,6 +313,16 @@ def add_disc_changes(tree: Path, assembly: Assembly) -> None:
 	path.write_bytes(data.rstrip(b"\r\n") + b"\r\n" + disc_changes_text(assembly).encode("ascii"))
 
 
+def add_disc_notice(tree: Path) -> None:
+	"""Append what `reactos.cab` carries to the disc's `NOTICE.txt`: the stock wallpapers' credits, Wine Gecko and the WineVDM build."""
+	path = tree / IMAGE_NOTICE
+	data = path.read_bytes()
+	if NOTICE_HEADING.encode() in data:
+		raise IsoError(f"{IMAGE_NOTICE} already has an install disc section")
+	text = disc_notice_text().replace("\n", "\r\n").encode("ascii")
+	path.write_bytes(data.rstrip(b"\r\n") + b"\r\n" + text)
+
+
 # --- the assembly ---
 
 
@@ -366,6 +377,7 @@ def assemble_tree(
 	names = disc_notices(image, tree)
 	assembly.notes.append(f"{', '.join(names[:2])} and {DISC_FOLDER}/ added from the image; CHANGES.txt carries this section")
 	add_disc_changes(tree, assembly)
+	add_disc_notice(tree)
 	check_tree_names(tree)
 	return assembly
 
@@ -403,13 +415,32 @@ def check_written_disc(iso: Path, assembly: Assembly, published: bool) -> None:
 		if len({sha256_bytes(data) for data in blues}) != 1 or sha256_bytes(blues.pop()) != patch_textmode.RESULT_SHA256:
 			raise IsoError("the written disc's blue.sys files are not the Afterglow text-mode file")
 	if published:
-		with tempfile.TemporaryDirectory() as folder:
-			probe = Path(folder)
-			for name in ("freeldr.ini", UNATTEND, TXTSETUP, "reactos/unattend.inf"):
-				if name in names:
-					(probe / name).parent.mkdir(parents=True, exist_ok=True)
-					(probe / name).write_bytes(read_disc_file(iso, name))
-			check_no_answers(probe)
+		check_disc_has_no_answers(iso, names)
+
+
+def check_disc_has_no_answers(iso: Path, names: Iterable[str] | None = None) -> None:
+	"""Read the answers files back from a written disc and refuse one that would install unattended (`check_no_answers`)."""
+	names = list(read_primary_tree(iso) if names is None else names)
+	with tempfile.TemporaryDirectory() as folder:
+		probe = Path(folder)
+		for name in ("freeldr.ini", UNATTEND, TXTSETUP, "reactos/unattend.inf"):
+			if name in names:
+				(probe / name).parent.mkdir(parents=True, exist_ok=True)
+				(probe / name).write_bytes(read_disc_file(iso, name))
+		if UNATTEND not in names:
+			raise IsoError(f"{UNATTEND} is not on the disc: it is not an install disc this tool can check")
+		check_no_answers(probe)
+
+
+def check_published_disc(iso: Path) -> list[str]:
+	"""The checks a release makes on the ISO it attaches, from the file alone: no unattended answers, and the notice that carries the
+	credits for what `reactos.cab` holds. Returns what was checked."""
+	check_disc_has_no_answers(iso)
+	notice = read_disc_file(iso, IMAGE_NOTICE).decode("ascii", errors="replace")
+	for needle in (NOTICE_HEADING, "CC-BY-NC-3.0", "Wine Gecko", "WineVDM"):
+		if needle not in notice:
+			raise IsoError(f"{IMAGE_NOTICE} on the disc does not mention {needle!r}")
+	return ["no unattended answers (check_no_answers)", f"{IMAGE_NOTICE} carries the wallpaper, Gecko and WineVDM notices"]
 
 
 def build_iso(

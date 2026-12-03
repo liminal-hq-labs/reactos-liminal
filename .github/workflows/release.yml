@@ -1,4 +1,4 @@
-# Release: build the image from the official ISO, then publish a GitHub Release (v86 disk parts, sums, manifest, source pointer; no ISO).
+# Release: build the image from the official ISO, then publish a GitHub Release (v86 disk parts, the Afterglow ISO, sums, manifest, source pointer).
 #
 # (c) Copyright 2026 Liminal HQ, Scott Morris
 # SPDX-License-Identifier: Apache-2.0 OR MIT
@@ -7,7 +7,9 @@
 # (RL-61). A dispatch is a dry run unless `dry_run` is turned off: it plans, builds, archives the source and assembles the release files
 # as a release does, keeps them as workflow artefacts and says in the job summary what would be published, but creates no tag and no
 # release (RL-86). Only a pushed `v*` tag, or a dispatch with `dry_run` false, reaches the publish job, and `-rc.N` publishes as a
-# pre-release (RL-86.1). v0.1.0 publishes no ISO (owner decision, 2026-11-26). Steps are in docs/release.md.
+# pre-release (RL-86.1). The release attaches the Afterglow ISO (about 500 MB), the published disc only: `rl iso` builds it from the finished
+# image, the install CD with the unattended answers is never built or attached (RL-87, which supersedes the 2026-11-26 no-ISO decision in
+# RL-11). Steps are in docs/release.md.
 
 name: Release
 
@@ -43,6 +45,12 @@ env:
   REACTOS_SOURCE_URL: https://github.com/reactos/reactos.git
   REACTOS_SOURCE_TAG: 0.4.16-release
   REACTOS_SOURCE_COMMIT: 822e8647792a2c43f033e3e00ed273d59f163c7b
+  # WineVDM (otvdm) as ReactOS 0.4.16's `winevdm_setup.exe` installs it, and Wine Gecko, which `reactos.cab` also carries. Tests keep
+  # these equal to reactos_liminal/licences.py.
+  WINEVDM_SOURCE_URL: https://github.com/otya128/winevdm
+  WINEVDM_SOURCE_COMMIT: bc73d62b3da399efc76796f659eff85e2e7e9a45
+  GECKO_VERSION: '2.40'
+  GECKO_SOURCE_URL: https://dl.winehq.org/wine/wine-gecko/2.40/wine-mozilla-2.40-src.tar.bz2
 
 jobs:
   plan:
@@ -110,6 +118,7 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       require-kvm: true
+      iso: true
 
   source:
     name: Source pointer
@@ -141,8 +150,14 @@ jobs:
             ${REACTOS_SOURCE_URL}, tag ${REACTOS_SOURCE_TAG}, commit ${REACTOS_SOURCE_COMMIT}.
           reactos-liminal-${TAG}-source.tar.gz
             ReactOS Liminal at this release's commit ${GITHUB_SHA}: the recipe, the tools and the patches.
-          WineVDM (otvdm), installed by ReactOS Setup
-            https://github.com/otya128/winevdm, the release that ReactOS 0.4.16 installs.
+          WineVDM (otvdm), installed by ReactOS Setup (winevdm_setup.exe inside reactos.cab on the disc)
+            ${WINEVDM_SOURCE_URL}, commit ${WINEVDM_SOURCE_COMMIT} (${WINEVDM_SOURCE_URL}/tree/${WINEVDM_SOURCE_COMMIT}).
+            The installed binaries were linked on 2021-11-18, after the v0.8.1 release, so no tagged release matches them.
+          Wine Gecko ${GECKO_VERSION}, installed from wine_gecko-${GECKO_VERSION}-x86.msi inside reactos.cab on the disc
+            ${GECKO_SOURCE_URL}
+          Afterglow-for-ReactOS-${TAG}-i386.iso
+            The Afterglow install disc. It carries ReactOS's binaries (GPL-2.0 and others) and reactos.cab as ReactOS ships it, with the
+            credits and licences in NOTICE.txt and LICENSES on the disc. The files it changes are listed in CHANGES.txt on the disc.
 
           Written offer: if you received this release without the source, ask at https://github.com/liminal-hq-labs/reactos-liminal/issues.
           The offer is valid for three years from the date of this release.
@@ -188,6 +203,12 @@ jobs:
           name: source
           path: ${{ runner.temp }}/source
 
+      - name: Download the ISO
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: iso
+          path: ${{ runner.temp }}/iso
+
       # The files this job downloaded are checked against the build's sums, then the sums of exactly what is attached are written.
       - name: Check the build, then write the sums of the assets
         env:
@@ -205,6 +226,11 @@ jobs:
           cp "$RUNNER_TEMP"/source/*.tar.gz "$RUNNER_TEMP/source/SOURCE.txt" "$assets/"
           # The parts are already zstd files, so the folder is tarred without compression, with its manifest.json.
           tar -cf "$assets/v86-disk-parts-${TAG}.tar" -C "$RUNNER_TEMP/v86-parts" .
+          # The ISO is the published disc the build wrote and checked. It is checked again here, as the file that is attached: its sum
+          # against the build's, and that it carries no unattended answers (`check_no_answers`). The install CD is never attached.
+          ./rl hash --check "$RUNNER_TEMP/iso/ISO.SHA256SUMS" --base "$RUNNER_TEMP/iso"
+          ./rl iso-check "$RUNNER_TEMP/iso/afterglow-remaster.iso"
+          cp "$RUNNER_TEMP/iso/afterglow-remaster.iso" "$assets/Afterglow-for-ReactOS-${TAG}-i386.iso"
           ./rl hash "$assets" --base "$assets" --out "$RUNNER_TEMP/SHA256SUMS"
           mv "$RUNNER_TEMP/SHA256SUMS" "$assets/SHA256SUMS"
           ./rl hash --check "$assets/SHA256SUMS" --base "$assets"
@@ -250,6 +276,11 @@ jobs:
               echo "| \`${name# }\` | ${size} | \`${sum}\` |"
             done < "$RUNNER_TEMP/assets/SHA256SUMS"
             echo "| \`SHA256SUMS\` | $(stat -c %s "$RUNNER_TEMP/assets/SHA256SUMS") | the sums above |"
+            echo
+            echo "The ISO (\`Afterglow-for-ReactOS-${TAG}-i386.iso\`) is about 500 MB, under GitHub's 2 GiB limit for a release asset. It is the published disc, with no unattended answers (checked); the install CD is never built or attached."
+            if [ "$PUBLISH" != "true" ]; then
+              echo "This dry run keeps the ISO in the \`release-assets\` artefact for 7 days, with the other files (about 500 MB more to download)."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the release files
