@@ -214,12 +214,11 @@ jobs:
         env:
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          (
-            cd "$RUNNER_TEMP/release-files"
-            grep -E '  (build-manifest\.json|licences\.md|afterglow\.lock\.json)$' SHA256SUMS > wanted.sums
-            [ "$(wc -l < wanted.sums)" -eq 3 ]
-            "$GITHUB_WORKSPACE/rl" hash --check wanted.sums --base .
-          )
+          # `rl` changes into the repository before it runs, so every path it is given is absolute: a relative one would be looked up there.
+          files="$RUNNER_TEMP/release-files"
+          grep -E '  (build-manifest\.json|licences\.md|afterglow\.lock\.json)$' "$files/SHA256SUMS" > "$files/wanted.sums"
+          [ "$(wc -l < "$files/wanted.sums")" -eq 3 ]
+          ./rl hash --check "$files/wanted.sums" --base "$files"
           assets="$RUNNER_TEMP/assets"
           mkdir -p "$assets"
           cp "$RUNNER_TEMP/release-files/build-manifest.json" "$RUNNER_TEMP/release-files/licences.md" "$RUNNER_TEMP/release-files/afterglow.lock.json" "$assets/"

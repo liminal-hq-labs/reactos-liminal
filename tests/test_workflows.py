@@ -3,7 +3,10 @@
 #
 # (c) Copyright 2026 Liminal HQ, Scott Morris
 # SPDX-License-Identifier: Apache-2.0 OR MIT
+import hashlib
+import os
 import re
+import subprocess
 
 import pytest
 
@@ -148,3 +151,116 @@ def test_the_tag_shape_is_checked_by_the_tested_code_and_a_candidate_is_a_prerel
 	publish = RELEASE.split("\n  publish:\n", 1)[1]
 	assert "--prerelease --latest=false" in publish and "--latest" in publish
 	assert "release candidate" in publish
+
+
+# --- the assemble job's shell, run for real against a folder laid out as the earlier jobs upload it ---
+
+
+def step_script(text, name):
+	"""The `run:` block of the step called `name`, as the shell receives it."""
+	lines = text.split(f"- name: {name}\n", 1)[1].splitlines()
+	start = next(index for index, line in enumerate(lines) if line.strip() == "run: |")
+	indent = len(lines[start + 1]) - len(lines[start + 1].lstrip())
+	body = []
+	for line in lines[start + 1 :]:
+		if line.strip() and len(line) - len(line.lstrip()) < indent:
+			break
+		body.append(line[indent:])
+	return "\n".join(body) + "\n"
+
+
+def run_step(script, folder, **env):
+	"""Run a step's script as GitHub does (`bash -eo pipefail`) from the repository root, with RUNNER_TEMP in `folder`."""
+	environment = {
+		"PATH": os.environ["PATH"],
+		"HOME": str(folder),
+		"RUNNER_TEMP": str(folder),
+		"GITHUB_WORKSPACE": str(REPO),
+		"GITHUB_SHA": "0" * 40,
+		**{key: str(value) for key, value in env.items()},
+	}
+	return subprocess.run(
+		["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+		cwd=REPO,
+		env=environment,
+		capture_output=True,
+		text=True,
+		check=False,
+	)
+
+
+def lay_out_artefacts(folder):
+	"""The folders the assemble job downloads, as the build, source and ISO jobs upload them (their paths are in build.yml and release.yml)."""
+
+	def put(path, data):
+		target = folder / path
+		target.parent.mkdir(parents=True, exist_ok=True)
+		target.write_bytes(data)
+		return hashlib.sha256(data).hexdigest()
+
+	files = {name: put(f"release-files/{name}", name.encode()) for name in ("build-manifest.json", "licences.md", "afterglow.lock.json")}
+	files["parts/part-0.zst"] = hashlib.sha256(b"part").hexdigest()
+	(folder / "release-files" / "SHA256SUMS").write_text("".join(f"{digest}  {name}\n" for name, digest in sorted(files.items())))
+	put("v86-parts/manifest.json", b"{}")
+	put("v86-parts/disk.000.zst", b"part")
+	put("source/reactos-liminal-v0.1.0-rc.1-source.tar.gz", b"source")
+	put("source/SOURCE.txt", b"source offer")
+	digest = put("iso/afterglow-remaster.iso", b"not really a disc")
+	(folder / "iso" / "ISO.SHA256SUMS").write_text(f"{digest}  afterglow-remaster.iso\n")
+
+
+def without_the_disc_check(script):
+	"""`rl iso-check` needs a real disc, which the ISO tests build elsewhere (tests/test_iso.py); every other line runs as written."""
+	lines = script.splitlines()
+	assert sum("./rl iso-check" in line for line in lines) == 1
+	return "\n".join("true" if "./rl iso-check" in line else line for line in lines) + "\n"
+
+
+def test_the_assemble_steps_run_against_the_artefact_layout(tmp_path):
+	lay_out_artefacts(tmp_path)
+	tag = "v0.1.0-rc.1"
+	check = step_script(RELEASE, "Check the build, then write the sums of the assets")
+	done = run_step(without_the_disc_check(check), tmp_path, TAG=tag)
+	assert done.returncode == 0, done.stderr
+	assets = tmp_path / "assets"
+	iso_name = f"Afterglow-for-ReactOS-{tag}-i386.iso"
+	assert sorted(path.name for path in assets.iterdir()) == sorted(
+		[
+			"build-manifest.json",
+			"licences.md",
+			"afterglow.lock.json",
+			f"reactos-liminal-{tag}-source.tar.gz",
+			"SOURCE.txt",
+			f"v86-disk-parts-{tag}.tar",
+			iso_name,
+			"SHA256SUMS",
+		]
+	)
+	sums = (assets / "SHA256SUMS").read_text()
+	assert f"  {iso_name}\n" in sums and "SHA256SUMS" not in sums
+	assert hashlib.sha256((assets / iso_name).read_bytes()).hexdigest() in sums
+
+	notes = step_script(RELEASE, "Write the release notes")
+	done = run_step(notes, tmp_path, NOTES="docs/releases/0.1.0-rc.1.md", PRERELEASE="true", TAG=tag)
+	assert done.returncode == 0, done.stderr
+	body = (tmp_path / "notes" / "release-notes.md").read_text()
+	assert body.startswith("**Release candidate.**") and "Afterglow for ReactOS 0.1.0-rc.1" in body
+
+	summary = tmp_path / "summary.md"
+	say = step_script(RELEASE, "Say what is published")
+	done = run_step(
+		say, tmp_path, TAG=tag, NOTES="docs/releases/0.1.0-rc.1.md", PRERELEASE="true", PUBLISH="false", GITHUB_STEP_SUMMARY=summary
+	)
+	assert done.returncode == 0, done.stderr
+	table = summary.read_text()
+	assert f"| `{iso_name}` |" in table and "| `SHA256SUMS` |" in table and "Dry run:" in table
+	assert (tmp_path / "assets" / iso_name).stat().st_size == len(b"not really a disc")
+
+
+def test_every_path_given_to_rl_in_the_workflows_is_absolute_or_from_the_repository_root():
+	# `rl` changes into the repository first, so a path that is relative to any other folder is looked up in the wrong place.
+	for text in (BUILD, RELEASE):
+		for line in text.splitlines():
+			if "./rl " in line and "cd " not in line:
+				for word in re.findall(r"--(?:base|out|check|work)[ =](\S+)", line):
+					assert word.startswith(('"$', "$", "${{")), line
