@@ -40,6 +40,20 @@ CABINET_LINE = "Cabinet = afterglow.cab"
 HIVE_LINE = "AddReg = agreg.inf,AddReg"
 RUN_ONCE_VALUE = "AfterglowSetup"
 
+# The menu's look, shared by both discs. FreeLoader reads the `[Display]` section for colours (16 named text colours only; it never
+# programs the palette in text mode), so the selection bar is the installed menu's gold on black (`patch_boot.py`: Brown is the dark
+# yellow that shows as gold). The stock section holds only `TitleText` and `MinimalUI`, so these keys go at the end of the section.
+DISPLAY_EDITS = (
+	b"SelectedColor=Brown",
+	b"SelectedTextColor=Black",
+	b"TimeText=Starting the selected entry in %d s",
+)
+LIVE_SECTION = b"[LiveImg]"
+LIVE_FALLBACK_SECTION = b"[LiveImg_Stock]"
+LIVE_FALLBACK_ENTRY = b'LiveImg_Stock="ReactOS (Afterglow) Live Environment - stock boot logo"'
+LIVE_KERNEL = "agntoskr.exe"
+LIVE_KERNEL_PATH = "reactos/system32/" + LIVE_KERNEL
+
 # Menu text. The installed disk's own entry ("ReactOS (Afterglow)") is the boot patcher's job; these are the disc's.
 MENU_EDITS = (
 	(b"TitleText=", b"TitleText=ReactOS (Afterglow) Boot Media"),
@@ -109,12 +123,60 @@ def stock_tree(iso: Path, tree: Path) -> None:
 
 
 def apply_menu(tree: Path) -> None:
-	"""The Afterglow names in the boot menu. The default entry stays the live environment."""
+	"""The Afterglow names and colours in the boot menu. The default entry stays the live environment. `freeldr.ini` must be the stock
+	file, which is checked before the first edit."""
 	path = tree / FREELDR
-	text = path.read_bytes()
+	text = _require_stock(tree, FREELDR, True)
 	for start, new in MENU_EDITS:
 		text = replace_line(text, start, new)
-	path.write_bytes(text)
+	path.write_bytes(add_display_keys(text))
+
+
+def add_display_keys(text: bytes) -> bytes:
+	"""`DISPLAY_EDITS` at the end of the one `[Display]` section. A key the section already holds is refused, so each line occurs
+	once."""
+	lines = text.splitlines(keepends=True)
+	start, end = section_bounds(lines, b"[Display]")
+	held = {line.split(b"=", 1)[0].strip().lower() for line in lines[start:end] if b"=" in line}
+	for new in DISPLAY_EDITS:
+		if new.split(b"=", 1)[0].lower() in held:
+			raise IsoBuildError(f"[Display] already holds {new.split(b'=', 1)[0].decode()}")
+		text = insert_at_section_end(text, b"[Display]", new)
+	return text
+
+
+def apply_live_kernel(tree: Path, kernel: bytes) -> None:
+	"""The live boot's Afterglow logo: `kernel` (`afterglow.boot`'s `agntoskr.exe`) written as a new file in `reactos/system32`, and
+	`Kernel=agntoskr.exe` in `[LiveImg]`. The stock live entry stays as `LiveImg_Stock`, a copy of `[LiveImg]` without the line, so a
+	disc whose logo kernel is missing or will not start still boots. Run it after `apply_menu`. The file is created, never opened over
+	an existing one: on the official disc some files (`ntoskrnl.exe`, `blue.sys`) are hard links, and a write would change both names."""
+	path = tree / LIVE_KERNEL_PATH
+	if not path.parent.is_dir():
+		raise IsoBuildError(f"{LIVE_KERNEL_PATH} cannot be added: the tree has no {path.parent.relative_to(tree).as_posix()} folder")
+	if not kernel.startswith(b"MZ"):
+		raise IsoBuildError(f"{LIVE_KERNEL} is not an executable")
+	if os.path.lexists(path):
+		raise IsoBuildError(f"{LIVE_KERNEL_PATH} is already in the tree")
+	freeldr = tree / FREELDR
+	text = freeldr.read_bytes()
+	lines = text.splitlines(keepends=True)
+	start, end = section_bounds(lines, LIVE_SECTION)
+	if any(line.lstrip().lower().startswith(b"kernel=") for line in lines[start:end]):
+		raise IsoBuildError("[LiveImg] already names a kernel")
+	if any(line.strip().lower() == LIVE_FALLBACK_SECTION.lower() for line in lines) or text.count(b"LiveImg_Stock=") != 0:
+		raise IsoBuildError("freeldr.ini already has a LiveImg_Stock entry")
+	text = insert_after(text, b"LiveImg_RamDisk=", LIVE_FALLBACK_ENTRY)
+	lines = text.splitlines(keepends=True)
+	start, end = section_bounds(lines, LIVE_SECTION)
+	ending = b"\r\n" if b"\r\n" in text else b"\n"
+	section = lines[start:end]
+	last = max(index for index, line in enumerate(section) if line.strip())
+	body = [line.rstrip(b"\r\n") for line in section[: last + 1]]
+	rows = body + [b"Kernel=" + LIVE_KERNEL.encode(), b""] + [LIVE_FALLBACK_SECTION] + body[1:] + [b""]
+	lines[start:end] = [row + ending for row in rows]
+	with open(path, "xb") as handle:
+		handle.write(kernel)
+	freeldr.write_bytes(b"".join(lines))
 
 
 def apply_install(tree: Path, answers: bytes) -> None:

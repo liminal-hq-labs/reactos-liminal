@@ -2,14 +2,16 @@
 #
 # (c) Copyright 2026 Liminal HQ, Scott Morris
 # SPDX-License-Identifier: Apache-2.0 OR MIT
+import difflib
 import json
+import os
 import shutil
 import struct
 import subprocess
 import zlib
 
 import pytest
-from iso_fixtures import FILES, make_tree, stock_sums
+from iso_fixtures import FILES, FREELDR, make_tree, stock_sums
 
 from reactos_liminal import isotree
 from reactos_liminal.cabinet_payload import PayloadFile, load_payload, validate
@@ -59,7 +61,7 @@ def test_the_menu_text_carries_the_afterglow_name_and_the_default_stays_live(tmp
 def test_the_menu_edit_refuses_a_menu_it_does_not_know(tmp_path):
 	tree = make_tree(tmp_path)
 	(tree / "freeldr.ini").write_bytes(b"[FREELOADER]\r\nDefaultOS=LiveImg\r\n")
-	with pytest.raises(IsoBuildError, match="TitleText"):
+	with pytest.raises(IsoBuildError, match="not the file ReactOS 0.4.16 ships"):
 		apply_menu(tree)
 
 
@@ -143,6 +145,7 @@ def test_the_new_files_pass_the_freeldr_name_check(tmp_path):
 	(tree / "i386/afterglow.cab").write_bytes(b"MSCF")
 	(tree / "i386/afterglow.inf").write_bytes(b"x")
 	(tree / "i386/agreg.inf").write_bytes(b"x")
+	(tree / "reactos/system32/agntoskr.exe").write_bytes(b"MZ")
 	check_tree_names(tree)
 	(tree / "i386" / ("x" * 32)).write_bytes(b"x")
 	with pytest.raises(IsoBuildError, match="too long"):
@@ -351,3 +354,138 @@ def test_the_install_disc_boots_the_new_names_and_the_answers_are_on_it(tmp_path
 	apply_install(tree, b"[Unattend]\r\nUnattendSetupEnabled = yes\r\n")
 	out = write_iso(tree, tmp_path / "install.iso", tmp_path / "scratch", writer, 1756425600)
 	assert "i386/unattend.inf" in read_primary_tree(out)
+
+
+DISPLAY_DIFF = [
+	"-TitleText=ReactOS Boot Media",
+	"+TitleText=ReactOS (Afterglow) Boot Media",
+	"+SelectedColor=Brown",
+	"+SelectedTextColor=Black",
+	"+TimeText=Starting the selected entry in %d s",
+]
+
+
+def changed_lines(before: bytes, after: bytes) -> list[str]:
+	"""The lines a diff adds and removes, without the file headers and context."""
+	diff = difflib.unified_diff(before.decode().splitlines(), after.decode().splitlines(), lineterm="", n=0)
+	return [line for line in diff if line[:1] in "+-" and not line.startswith(("+++", "---"))]
+
+
+def test_the_display_section_gets_the_gold_bar_keys_at_its_end(tmp_path):
+	tree = make_tree(tmp_path)
+	apply_menu(tree)
+	after = (tree / "freeldr.ini").read_bytes()
+	menu_lines = [line for line in changed_lines(FREELDR.encode(), after) if "Setup" not in line and "LiveImg" not in line]
+	assert menu_lines == DISPLAY_DIFF
+	assert after.decode().startswith(
+		"[FREELOADER]\r\nDefaultOS=LiveImg\r\nTimeOut=3\r\n\r\n[Display]\r\nTitleText=ReactOS (Afterglow) Boot Media\r\nMinimalUI=Yes\r\n"
+		"SelectedColor=Brown\r\nSelectedTextColor=Black\r\nTimeText=Starting the selected entry in %d s\r\n\r\n[Operating Systems]\r\n"
+	)
+
+
+def test_the_display_edits_refuse_a_file_that_was_already_edited(tmp_path, monkeypatch):
+	tree = make_tree(tmp_path)
+	apply_menu(tree)
+	# a second run sees an edited file: the checksum guard refuses it
+	with pytest.raises(IsoBuildError, match="not the file ReactOS 0.4.16 ships"):
+		apply_menu(tree)
+	# the checksum guard alone is not all: a stock-sum file that already holds a key is refused too
+	held = FREELDR.replace("MinimalUI=Yes\r\n", "MinimalUI=Yes\r\nSelectedColor=Red\r\n").encode()
+	with pytest.raises(IsoBuildError, match="already holds SelectedColor"):
+		isotree.add_display_keys(held)
+	two = FREELDR.replace("[Operating Systems]", "[Display]\r\n[Operating Systems]").encode()
+	with pytest.raises(IsoBuildError, match="expected one section"):
+		isotree.add_display_keys(two)
+
+
+def test_both_discs_get_the_same_menu_look(tmp_path):
+	published = make_tree(tmp_path / "published")
+	install = make_tree(tmp_path / "install")
+	for tree in (published, install):
+		apply_menu(tree)
+	apply_install(install, b"[Unattend]\r\nUnattendSetupEnabled = yes\r\n")
+	shared = [line for line in changed_lines(FREELDR.encode(), (published / "freeldr.ini").read_bytes()) if line.startswith("+")]
+	for line in shared:
+		assert line.encode().removeprefix(b"+") + b"\r\n" in (install / "freeldr.ini").read_bytes()
+	assert changed_lines((published / "freeldr.ini").read_bytes(), (install / "freeldr.ini").read_bytes()) == [
+		"-DefaultOS=LiveImg",
+		"+DefaultOS=Setup",
+	]
+	assert changed_files(published, install) == ["freeldr.ini", "i386/txtsetup.sif", "i386/unattend.inf"]
+
+
+LIVE_RESULT = (
+	"[LiveImg]\r\nBootType=Windows2003\r\nSystemPath=\\reactos\r\nOptions=/FASTDETECT /MININT\r\nKernel=agntoskr.exe\r\n\r\n"
+	"[LiveImg_Stock]\r\nBootType=Windows2003\r\nSystemPath=\\reactos\r\nOptions=/FASTDETECT /MININT\r\n\r\n"
+	"[LiveImg_RamDisk]\r\n"
+)
+
+
+def test_the_live_entry_starts_the_logo_kernel_and_the_stock_entry_stays(tmp_path):
+	tree = make_tree(tmp_path)
+	apply_menu(tree)
+	isotree.apply_live_kernel(tree, b"MZ" + b"logo" * 10)
+	text = (tree / "freeldr.ini").read_bytes().decode()
+	assert LIVE_RESULT in text
+	assert (
+		'LiveImg_RamDisk="ReactOS (Afterglow) Live Environment - RamDisk"\r\nLiveImg_Stock="ReactOS (Afterglow) Live Environment - stock boot logo"\r\n'
+		in text
+	)
+	assert "DefaultOS=LiveImg\r\n" in text
+	assert text.count("Kernel=") == 1
+	assert (tree / "reactos/system32/agntoskr.exe").read_bytes() == b"MZ" + b"logo" * 10
+	check_no_answers(tree)
+	check_tree_names(tree)
+
+
+def test_the_live_kernel_is_the_same_on_both_discs(tmp_path):
+	published = make_tree(tmp_path / "published")
+	install = make_tree(tmp_path / "install")
+	for tree in (published, install):
+		apply_menu(tree)
+		isotree.apply_live_kernel(tree, b"MZkernel")
+	apply_install(install, b"[Unattend]\r\nUnattendSetupEnabled = yes\r\n")
+	assert changed_files(published, install) == ["freeldr.ini", "i386/txtsetup.sif", "i386/unattend.inf"]
+
+
+def test_the_live_kernel_edit_refuses_a_tree_it_does_not_know(tmp_path):
+	tree = make_tree(tmp_path)
+	apply_menu(tree)
+	with pytest.raises(IsoBuildError, match="not an executable"):
+		isotree.apply_live_kernel(tree, b"nope")
+	isotree.apply_live_kernel(tree, b"MZkernel")
+	with pytest.raises(IsoBuildError, match="already in the tree"):
+		isotree.apply_live_kernel(tree, b"MZkernel")
+	other = make_tree(tmp_path / "other")
+	apply_menu(other)
+	shutil.rmtree(other / "reactos/system32/drivers")
+	(other / "reactos/system32/agntoskr.exe").unlink(missing_ok=True)
+	path = other / "freeldr.ini"
+	path.write_bytes(path.read_bytes().replace(b"Options=/FASTDETECT /MININT\r\n", b"Options=/FASTDETECT /MININT\r\nKernel=x.exe\r\n", 1))
+	with pytest.raises(IsoBuildError, match="already names a kernel"):
+		isotree.apply_live_kernel(other, b"MZkernel")
+	assert not (other / "reactos/system32/agntoskr.exe").exists()
+	missing = make_tree(tmp_path / "missing")
+	apply_menu(missing)
+	shutil.rmtree(missing / "reactos/system32")
+	with pytest.raises(IsoBuildError, match="has no reactos/system32 folder"):
+		isotree.apply_live_kernel(missing, b"MZkernel")
+
+
+def test_the_live_kernel_never_writes_through_a_hard_link(tmp_path):
+	tree = make_tree(tmp_path)
+	kernel = tree / "reactos/system32/ntoskrnl.exe"
+	link = tree / "i386/ntoskrnl.exe"
+	os.link(kernel, link)
+	apply_menu(tree)
+	isotree.apply_live_kernel(tree, b"MZlogo")
+	assert kernel.read_bytes() == link.read_bytes() == FILES["reactos/system32/ntoskrnl.exe"]
+	assert os.path.samefile(kernel, link)
+	assert not os.path.samefile(tree / "reactos/system32/agntoskr.exe", kernel)
+	# a name that is already a link to the stock kernel is refused rather than written through
+	other = make_tree(tmp_path / "other")
+	apply_menu(other)
+	os.link(other / "reactos/system32/ntoskrnl.exe", other / "reactos/system32/agntoskr.exe")
+	with pytest.raises(IsoBuildError, match="already in the tree"):
+		isotree.apply_live_kernel(other, b"MZlogo")
+	assert (other / "reactos/system32/ntoskrnl.exe").read_bytes() == FILES["reactos/system32/ntoskrnl.exe"]
