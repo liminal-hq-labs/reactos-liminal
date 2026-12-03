@@ -11,6 +11,7 @@ import pytest
 from test_patch_boot import STOCK_MENU
 
 from reactos_liminal import firstboot, image, isotree, patch_boot, settings
+from reactos_liminal.cabinet_payload import PayloadFile
 from reactos_liminal.lnk import make_lnk, read_lnk
 from reactos_liminal.payload import FileEntry, Manifest
 from reactos_liminal.recipe import load
@@ -226,6 +227,26 @@ def test_root_notices_are_copied_from_the_image_when_the_manifest_has_them(recip
 	assert len(build(recipe).notes) == 3  # both notices and the boot menu are left out, with a note each
 
 
+def test_files_for_folders_outside_the_system_folder_are_copied_at_the_first_logon(recipe):
+	"""Setup 0.4.16 makes `C:\\Sounds` from a cabinet folder named `\\Sounds` and copies nothing into it (the first real install)."""
+	outside = [
+		PayloadFile("\\Sounds", "Dusk melody.wav", b"wav"),
+		PayloadFile("\\LICENSES", "MIT.txt", b"mit"),
+		PayloadFile("\\Program Files\\Internet Explorer", "iexplore.exe", b"mz"),
+	]
+	files = build(recipe, outside=outside)
+	by_name = {entry.name: entry for entry in files.payload}
+	assert by_name["Dusk melody.wav"].directory == "Afterglow\\outside" and by_name["Dusk melody.wav"].data == b"wav"
+	assert 'if not exist "C:\\Sounds" mkdir "C:\\Sounds"' in files.script
+	assert 'copy /y "%AG%\\outside\\Dusk melody.wav" "C:\\Sounds\\Dusk melody.wav" > nul' in files.script
+	assert 'copy /y "%AG%\\outside\\iexplore.exe" "C:\\Program Files\\Internet Explorer\\iexplore.exe" > nul' in files.script
+	assert [action for action in files.actions if action.startswith("outside:")] == ["outside:001", "outside:002", "outside:003"]
+	for number in (1, 2, 3):
+		assert f"status outside:{number:03d} {NONCE} 0" in files.script
+	with pytest.raises(firstboot.FirstBootError, match="cannot carry"):
+		build(recipe, outside=[PayloadFile("\\Sounds", "a&b.wav", b"x")])
+
+
 def test_the_boot_menu_step_only_replaces_a_known_stock_menu(recipe, stock_menu):
 	files = build(recipe, stock_menu)
 	by_name = {entry.name: entry.data for entry in files.payload}
@@ -240,6 +261,19 @@ def test_the_boot_menu_step_only_replaces_a_known_stock_menu(recipe, stock_menu)
 
 def test_the_real_pins_name_the_stock_and_result_menus():
 	assert firstboot.STOCK_MENUS["unattended"] == (patch_boot.MENU_STOCK_SHA256[0], patch_boot.MENU_RESULT_SHA256)
+	assert firstboot.STOCK_MENUS["setup"] == (patch_boot.MENU_SETUP_SHA256[0], patch_boot.MENU_RESULT_SHA256)
+
+
+def test_the_file_setup_writes_is_a_stock_menu_with_the_same_afterglow_result(recipe, monkeypatch):
+	"""A disc install leaves the debugger entry as the default; that file turns into the same Afterglow menu as the golden disk's."""
+	written = patch_boot.setup_written_menu(STOCK_MENU)
+	assert written != STOCK_MENU and b"DefaultOS=ReactOS_KdSerial" in written and b"TimeOut=0" in written
+	assert patch_boot.afterglow_menu(written) == patch_boot.afterglow_menu(STOCK_MENU)
+	monkeypatch.setitem(firstboot.STOCK_MENUS, "unattended", (sha(STOCK_MENU), sha(patch_boot.afterglow_menu(STOCK_MENU))))
+	monkeypatch.setitem(firstboot.STOCK_MENUS, "setup", (sha(written), sha(patch_boot.afterglow_menu(STOCK_MENU))))
+	files = build(recipe, {"unattended": STOCK_MENU, "setup": written})
+	assert firstboot.freeldr_outcome(written, firstboot.menu_variants({"unattended": STOCK_MENU, "setup": written})) == "replace:setup"
+	assert "freeldr" in files.actions and "FLS2.INI" in {entry.name for entry in files.payload}
 
 
 def decide(files, installed, kernel_present=True, root_ok=True):

@@ -375,6 +375,15 @@ def test_the_cabinet_split_spells_a_folder_one_way_and_reads_the_real_image(dres
 	assert [item.path for item in split.skipped] == ["Documents and Settings/Administrator/Desktop/Quill.lnk"]
 
 
+def test_files_for_folders_outside_the_install_folder_can_be_kept_apart(dressed):
+	recipe, work = dressed
+	out, sidecar = built(recipe, work)
+	split = to_cabinet_payload(load(sidecar), FatImage(out).read, absolute_folders=False)
+	assert {(item.directory, item.name) for item in split.outside} >= {("\\LICENSES", "GPL-2.0.txt"), ("\\Quill", "PAYLOAD.TXT")}
+	assert all(item.directory == "\\" or not item.directory.startswith("\\") for item in split.files)
+	assert ("system32", "user32.dll") in {(item.directory, item.name) for item in split.files}
+
+
 def test_paths_resolve_against_the_disks_own_spelling(fat, tmp_path):
 	"""Hidden and system files, short and long names, names with spaces and folders in mixed case all resolve, and the disk's case is kept."""
 	disk = FatImage(fat.image)

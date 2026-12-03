@@ -11,7 +11,7 @@
 # the settings run (`settings.guest_problems`, prefix `agsetup`).
 import hashlib
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,6 +27,7 @@ TEMPLATE = settings.REPO / "guest" / "cmd" / "agsetup.cmd.in"
 PREFIX = "agsetup"
 FOLDER = "Afterglow"  # under the installation folder: %SystemRoot%\Afterglow
 LNK_FOLDER = "Afterglow\\lnk"
+OUTSIDE_FOLDER = "Afterglow\\outside"
 SCRIPT_NAME = "AGSETUP.CMD"
 GUEST_DIR = "C:\\Afterglow"
 LOG_PATH = GUEST_DIR + "\\agsetup.log"
@@ -40,8 +41,12 @@ ROOT_NOTICES = ("NOTICE.txt", "CHANGES.txt")
 LOCALES = ("0409", "1009")  # the locales `regional-canada` is meant for: US and Canadian English
 LOCALE_FILES = ("regional-canada",)
 # The files the cabinet cannot hold the stock menu variants of, by the SHA-256 of the stock text and of the Afterglow text made from it.
-# The interactive variant has not been captured: add its pair here when it has.
-STOCK_MENUS = {"unattended": (patch_boot.MENU_STOCK_SHA256[0], patch_boot.MENU_RESULT_SHA256)}
+# `unattended` is the golden disk's file, with the default entry and delay put back; `setup` is the file Setup writes, which a disc
+# install leaves (the Afterglow text is the same). The interactive install's file has not been captured: add its pair here when it has.
+STOCK_MENUS = {
+	"unattended": (patch_boot.MENU_STOCK_SHA256[0], patch_boot.MENU_RESULT_SHA256),
+	"setup": (patch_boot.MENU_SETUP_SHA256[0], patch_boot.MENU_RESULT_SHA256),
+}
 TIED_TO_ROOT = re.compile(r"C:\\{1,2}ReactOS", re.IGNORECASE)
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()-]*$")
 # What the script logs for each outcome of the boot menu decision, in the order it decides.
@@ -270,11 +275,14 @@ def build_agsetup(
 	afterglow_files: Path | None = None,
 	stock_menus: Mapping[str, bytes] | None = None,
 	serial: bool = False,
+	outside: Sequence[PayloadFile] = (),
 ) -> FirstBootFiles:
 	"""Everything the first logon needs. `manifest` is the payload manifest of the image (None for a recipe with no image), `read(path)`
 	gives a file of the image by its manifest path (the root notices come from it), `stock_menus` holds the captured stock `freeldr.ini`
 	files by `STOCK_MENUS` name (the boot menu step is left out without them), and `serial` writes the report to COM1 as well as to
-	`C:\\Afterglow\\agsetup.log`, for a machine that has one."""
+	`C:\\Afterglow\\agsetup.log`, for a machine that has one. `outside` holds the files for folders outside the installation folder
+	(`\\Sounds`, `\\LICENSES`), which Setup 0.4.16 creates but copies nothing into: they travel in the cabinet under `Afterglow\\outside`
+	and the script copies each to its folder."""
 	if not re.fullmatch(r"[0-9a-f]{8,64}", nonce):
 		raise FirstBootError("the nonce must be 8 to 64 lowercase hex digits")
 	files: list[PayloadFile] = []
@@ -357,6 +365,19 @@ def build_agsetup(
 		action = f"notice:{cab_name}"
 		actions.append(action)
 		blocks += [f'copy /y "%AG%\\{cab_name}" C:\\{notice} > nul', *status_lines(action, nonce)]
+
+	for number, item in enumerate(sorted(outside, key=lambda entry: (entry.directory.casefold(), entry.name.casefold())), 1):
+		for part in [*item.directory.strip("\\").split("\\"), item.name]:
+			_safe(part, "outside file name or folder")
+		target_dir = "C:" + item.directory
+		files.append(PayloadFile(OUTSIDE_FOLDER, item.name, item.data))
+		action = f"outside:{number:03d}"
+		actions.append(action)
+		blocks += [
+			f'if not exist "{target_dir}" mkdir "{target_dir}"',
+			f'copy /y "%AG%\\outside\\{item.name}" "{target_dir}\\{item.name}" > nul',
+			*status_lines(action, nonce),
+		]
 
 	if stock_menus:
 		menu_lines, menu_files = freeldr_lines(menu_variants(stock_menus), nonce)

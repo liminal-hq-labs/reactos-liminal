@@ -320,6 +320,7 @@ class CabinetSplit:
 	files: list[PayloadFile] = field(default_factory=list)
 	refused: list[Refused] = field(default_factory=list)  # files that belong in the cabinet and cannot go
 	skipped: list[Refused] = field(default_factory=list)  # files whose kind does not go in the cabinet
+	outside: list[PayloadFile] = field(default_factory=list)  # files for a folder outside the install folder, when asked for apart
 
 
 def _directory(path: str, install_dir: str) -> tuple[str, str] | str:
@@ -332,11 +333,15 @@ def _directory(path: str, install_dir: str) -> tuple[str, str] | str:
 	return ("\\" + "\\".join(folders), name)
 
 
-def to_cabinet_payload(manifest: Manifest, read: Callable[[str], bytes], install_dir: str = "ReactOS") -> CabinetSplit:
+def to_cabinet_payload(
+	manifest: Manifest, read: Callable[[str], bytes], install_dir: str = "ReactOS", absolute_folders: bool = True
+) -> CabinetSplit:
 	"""The files of `manifest` that belong in `i386/afterglow.cab`, each with its Setup folder. `read(path)` gives a file's bytes, from the
 	image or from a tree built from it; the bytes are checked against the manifest's SHA-256. A path the cabinet cannot carry is listed in
-	`refused` with the reason; a shortcut is listed in `skipped`."""
+	`refused` with the reason; a shortcut is listed in `skipped`. With `absolute_folders` off, a file for a folder outside the install
+	folder (`\\Sounds`) is returned in `outside` instead, because Setup 0.4.16 makes such a folder and copies nothing into it."""
 	accepted: list[PayloadFile] = []
+	outside: list[PayloadFile] = []
 	refused: list[Refused] = []
 	skipped: list[Refused] = []
 	spellings: dict[str, str] = {}
@@ -372,8 +377,11 @@ def to_cabinet_payload(manifest: Manifest, read: Callable[[str], bytes], install
 			refused.append(Refused(entry.path, str(error)))
 			continue
 		by_name.setdefault(name.casefold(), (entry.path, data))
+		if not absolute_folders and directory.startswith("\\") and directory != "\\":
+			outside.append(candidate)
+			continue
 		accepted.append(candidate)
-	return CabinetSplit(validate(accepted) if accepted else [], refused, skipped)
+	return CabinetSplit(validate(accepted) if accepted else [], refused, skipped, outside)
 
 
 # --- CHANGES.txt against the manifest ---
