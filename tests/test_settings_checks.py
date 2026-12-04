@@ -170,6 +170,19 @@ def test_the_settings_expectations_cover_the_page_file_and_a_later_file_wins(bas
 	assert ("Device0", "DefaultSettings.XResolution") in names
 
 
+def test_the_settings_expectations_cover_the_volume_control_and_record_source_files(base_recipe_path):
+	recipe = load(base_recipe_path)
+	assert "ac97-volume-control" in recipe.section("settings", "reg_files")  # the full image carries it
+	recipe.data["settings"]["reg_files"] = [*recipe.data["settings"]["reg_files"], "ac97-record-mic"]
+	expected = {(item.key.split("\\")[-2], item.key.split("\\")[-1], item.name): item for item in settings.expected_settings(recipe)}
+	playback = expected[("AC'97 Sound Card", "Volume Control", "LineStates")]
+	recording = expected[("AC'97 Sound Card", "Recording Control", "LineStates")]
+	assert len(playback.data) == 2 * 132 and len(recording.data) == 132  # master and wave; the microphone
+	assert playback.key.startswith("HKEY_CURRENT_USER\\") and recording.key.startswith("HKEY_CURRENT_USER\\")
+	record_source = expected[("0000", "Settings", "RecordSelect")]
+	assert record_source.data == b"\x00\x00" and "CurrentControlSet\\Control\\Class\\" in record_source.key
+
+
 # A complete synthetic image.
 
 

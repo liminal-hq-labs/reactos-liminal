@@ -133,28 +133,40 @@ if errorlevel 1 (
 		echo agsetup: status reg:07_POINT.REG 0123456789abcdef -1 >> %LOG%
 	)
 )
-regedit /s "%AG%\08_AFTER.REG"
+regedit /s "%AG%\08_AC97V.REG"
 if errorlevel 1 (
 	set FAILED=1
-	echo agsetup: status reg:08_AFTER.REG 0123456789abcdef 1 >> %LOG%
+	echo agsetup: status reg:08_AC97V.REG 0123456789abcdef 1 >> %LOG%
 ) else (
 	if errorlevel 0 (
-		echo agsetup: status reg:08_AFTER.REG 0123456789abcdef 0 >> %LOG%
+		echo agsetup: status reg:08_AC97V.REG 0123456789abcdef 0 >> %LOG%
 	) else (
 		set FAILED=1
-		echo agsetup: status reg:08_AFTER.REG 0123456789abcdef -1 >> %LOG%
+		echo agsetup: status reg:08_AC97V.REG 0123456789abcdef -1 >> %LOG%
 	)
 )
-regedit /s "%AG%\09_SHELL.REG"
+regedit /s "%AG%\09_AFTER.REG"
 if errorlevel 1 (
 	set FAILED=1
-	echo agsetup: status reg:09_SHELL.REG 0123456789abcdef 1 >> %LOG%
+	echo agsetup: status reg:09_AFTER.REG 0123456789abcdef 1 >> %LOG%
 ) else (
 	if errorlevel 0 (
-		echo agsetup: status reg:09_SHELL.REG 0123456789abcdef 0 >> %LOG%
+		echo agsetup: status reg:09_AFTER.REG 0123456789abcdef 0 >> %LOG%
 	) else (
 		set FAILED=1
-		echo agsetup: status reg:09_SHELL.REG 0123456789abcdef -1 >> %LOG%
+		echo agsetup: status reg:09_AFTER.REG 0123456789abcdef -1 >> %LOG%
+	)
+)
+regedit /s "%AG%\10_SHELL.REG"
+if errorlevel 1 (
+	set FAILED=1
+	echo agsetup: status reg:10_SHELL.REG 0123456789abcdef 1 >> %LOG%
+) else (
+	if errorlevel 0 (
+		echo agsetup: status reg:10_SHELL.REG 0123456789abcdef 0 >> %LOG%
+	) else (
+		set FAILED=1
+		echo agsetup: status reg:10_SHELL.REG 0123456789abcdef -1 >> %LOG%
 	)
 )
 reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management" /v PagingFiles /t REG_MULTI_SZ /d "C:\pagefile.sys 64 64" /f >> %LOG%

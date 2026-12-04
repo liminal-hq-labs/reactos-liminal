@@ -1,0 +1,17 @@
+Windows Registry Editor Version 5.00
+
+; Makes the AC'97 card's driver start with the Microphone as the recording source. The driver (ac97.sys) writes the codec's record select
+; register (0x1A) from its `Settings` key when it starts, and its own default is Line In (0x0404); nothing else in ReactOS changes it, so a
+; program that records (Sound Recorder) gets the Line In. The demo's emulated card feeds the browser's microphone only to the Microphone
+; source and records silence for any other, so a visitor who turned the microphone on would be heard as silence. `RecordSelect` is the word 0x0000
+; (the left and right sides both the Microphone), written as the two bytes the driver expects. The record gain (0 dB, unmuted) and the
+; microphone's own playback monitor (muted, so a microphone never feeds back into the speakers) are the driver's defaults and stay as they are.
+;
+; The key is the card's driver instance: `0000` of the Media class, the one ac97-preinstall.reg writes beside it. A recipe that does not
+; pre-install the card does not list this file, because the instance number of a card the system finds later is not known here.
+;
+; (c) Copyright 2026 Liminal HQ, Scott Morris
+; SPDX-License-Identifier: Apache-2.0 OR MIT
+
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Class\{4d36e96c-e325-11ce-bfc1-08002be10318}\0000\Settings]
+"RecordSelect"=hex:00,00

@@ -24,7 +24,7 @@
 		"epoch": 1756425600,
 		"exclude_reg": [
 			"ac97-preinstall",
-			"ac97-volume-control"
+			"ac97-record-mic"
 		],
 		"live_wallpapers": true,
 		"setup_theme": "afterglow",

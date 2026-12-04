@@ -174,7 +174,7 @@ def test_the_lock_pins_one_iso_writer(fake_iso_recipe):
 		"writer": "genisoimage 1.1.11",
 		"volume": "ReactOS",
 		"epoch": 1756425600,
-		"exclude_reg": ["ac97-preinstall", "ac97-volume-control"],
+		"exclude_reg": ["ac97-preinstall", "ac97-record-mic"],
 		"live_wallpapers": True,
 		"setup_theme": "afterglow",
 		"cabinet_writer": "gcab 1.6",

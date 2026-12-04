@@ -61,7 +61,7 @@ page_file = "64 64"
 icon_size = 32
 wallpaper = "C:\\ReactOS\\Web\\Wallpaper\\Dusk.bmp"
 wallpaper_style = "fill"
-reg_files = ["display", "quiet", "watermark-off", "afterglow-logon", "regional-canada", "pointer-defaults"]
+reg_files = ["display", "quiet", "watermark-off", "afterglow-logon", "regional-canada", "pointer-defaults", "ac97-volume-control"]
 
 # The wallpapers Display Properties lists. `scenes = "all"` puts every Afterglow scene (the five palettes, dark and light, smooth and stepped:
 # 20 BMPs of 2.3 MB) in `C:\ReactOS\Web\Wallpaper`, named for people ("Dusk"), and `replace_stock` removes ReactOS's

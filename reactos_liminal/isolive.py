@@ -53,7 +53,7 @@ REG_SECTION = "AfterglowLive"
 REG_LINE = b"AddReg = AfterglowLive"
 # The settings files that name hardware: the preinstalled AC'97 devices only suit the machine the image was built for. A recipe's
 # `[iso] exclude_reg` replaces this list when it has one.
-DEFAULT_EXCLUDE_REG = ("ac97-preinstall", "ac97-volume-control")
+DEFAULT_EXCLUDE_REG = ("ac97-preinstall", "ac97-record-mic")
 # A file the registry names as the logon or the shell must be on the disc, or the live system would not start.
 BOOT_VALUES = {("winlogon", "ginadll"): ("reactos/system32",), ("winlogon", "shell"): ("reactos", "reactos/system32")}
 # A patched image file that also has a second name on the disc (Setup's own copy), written the same way.

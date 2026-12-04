@@ -1,6 +1,6 @@
 # Pre-installed AC'97 driver
 
-`guest/reg/ac97-preinstall.reg` (the recipe name `ac97-preinstall`) writes what ReactOS's own plug and play writes for every device the Quill demo's emulator (v86) has and the install's QEMU machine did not, including its AC'97 sound card (8086:2415), so the machine starts with its devices and the card's driver already installed. `guest/reg/ac97-volume-control.reg` (`ac97-volume-control`) makes Volume Control show the card's master line. A recipe opts in by listing the names in `settings.reg_files`; the Quill demo does.
+`guest/reg/ac97-preinstall.reg` (the recipe name `ac97-preinstall`) writes what ReactOS's own plug and play writes for every device the Quill demo's emulator (v86) has and the install's QEMU machine did not, including its AC'97 sound card (8086:2415), so the machine starts with its devices and the card's driver already installed. `guest/reg/ac97-volume-control.reg` (`ac97-volume-control`) makes Volume Control show the card's master and wave lines on Playback and the Microphone on Recording, and `guest/reg/ac97-record-mic.reg` (`ac97-record-mic`) makes the driver start with the Microphone as its record source. A recipe opts in by listing the names in `settings.reg_files`; the Quill demo does.
 
 ## Why
 
@@ -25,7 +25,29 @@ Left out, because the system writes them at every start from the machine it runs
 
 ## Volume Control
 
-ReactOS's Volume Control (`sndvol32`) shows only the lines its saved choice (`HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Volume Control\<mixer name>\<destination>`, value `LineStates`, a list of 132-byte records: a DWORD of flags, 0 to show and 4 to hide, and the line name as 64 UTF-16 characters) lists as shown, and a fresh user has no choice, so its window opens empty although the card has the master line and seven more. `ac97-volume-control.reg` writes the choice for the mixer named "AC'97 Sound Card": the master line (destination `Volume Control`) on the Playback side, and the Microphone on the Recording side. The seven other lines (Aux, Video, CD Audio, Line In, Microphone, Phone Line, PC Speaker) are codec registers of the virtual card that connect to nothing on the playback side; only the master volume and the PCM-out volume reach the speakers, and the microphone is the one record source the card's capture path reads (the record select register's other choices record silence). The Recording destination's name (`Recording Control`) is the standard one and has not been seen on the guest.
+ReactOS's Volume Control (`sndvol32`) shows only the lines its saved choice (`HKCU\Software\Microsoft\Windows\CurrentVersion\Applets\Volume Control\<mixer name>\<destination>`, value `LineStates`, a list of 132-byte records: a DWORD of flags, 0 to show and 4 to hide, and the line name as 64 UTF-16 characters) lists as shown, and a fresh user has no choice, so its window opens empty. `ac97-volume-control.reg` writes the choice for the mixer named "AC'97 Sound Card" (read from a 0.4.16 guest):
+
+| Destination key | Lines | Shown |
+|---|---|---|
+| `Volume Control` (Playback) | Volume Control, CD Audio, Line In, Microphone, and a line with no name | The master line, and the nameless line, which is the wave (PCM out) volume the sounds play through. The microphone's own playback monitor (the driver starts it muted, so a microphone cannot feed back), CD Audio and Line In stay hidden |
+| `Recording Control` (Recording) | Mono Mix, Stereo Mix, CD Audio, Line In, Microphone | The Microphone. The mixes record what the card plays, and the card's capture path reads only the Microphone |
+
+The program always opens on Playback; the Recording view is Options > Properties > Recording, and `sndvol32 /r` does not reach it (the switch is read as a mixer device number, and the card is device 0). A line with no choice is hidden, so the lines not listed need no record. The recipe that lists `ac97-volume-control` is the full Afterglow recipe, the Quill remix and any recipe that names it; the compact recipe leaves Volume Control as ReactOS has it.
+
+## Microphone
+
+The Quill demo's page feeds the browser's microphone to the card's PCM-in channel (`packages/ac97`, `feedCapture`). What the guest must have set for the page's sound to be heard in a recording program (Sound Recorder, `sndrec32`):
+
+| What | Where | Needed | ReactOS 0.4.16 with `ac97.sys` |
+|---|---|---|---|
+| Record source: the Microphone | Codec register 0x1A (record select) | The card passes the microphone only when both sides select source 0 (Microphone); any other source records silence | The driver writes 0x0404 (Line In) from its `Settings` key at start, and nothing else changes it. Sound Recorder records silence unless `RecordSelect` is set: `ac97-record-mic.reg` writes `RecordSelect` = `00,00` under `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e96c-e325-11ce-bfc1-08002be10318}\0000\Settings`, and the driver applies it at the next start |
+| Record gain | Register 0x1C | Not muted (bit 15 clear) | The driver writes 0x0000 (0 dB, unmuted) at start; the range is 0 to 22.5 dB, so the slider's lowest position is unity |
+| The recording channel | PCM-in, with the card's ADC rate | A program opens a wave input device and starts a buffer list | `wdmaud` offers the card's wave input; Sound Recorder uses it with no choice to make. The Mic-in channel is off (`DisableMicIn` in the same `Settings` key), so every program records through PCM-in |
+| The page | Microphone button | On, from a click | The model feeds the microphone only while the guest records and only after the page turned it on; with it off the guest records silence |
+
+Sound Recorder's default device is the only wave input, so ReactOS has no recording device to choose (there is no `HKCU\Software\Microsoft\Multimedia` key on a fresh user, and none is needed). Measured in the page's own harness (headless Chromium with a fake microphone playing a 1 kHz tone, the staged demo state): with the saved state's 0x0404, Sound Recorder runs, the model counts the microphone's frames as written and its waveform is flat; with 0x1A at 0x0000 the waveform shows the tone. A guest restart with `RecordSelect` set in the registry gives 0x1A = 0x0000 with no other change.
+
+`ac97-record-mic.reg` names driver instance `0000`, the instance `ac97-preinstall.reg` writes; a recipe that does not pre-install the card must not list it, because the instance a card gets when the system finds it later is not known here, and a `0000` key made ahead of it may push the card to `0001`, where the setting does not reach it. It is in `[iso] exclude_reg` by default, with `ac97-preinstall`.
 
 ## Regenerating
 
