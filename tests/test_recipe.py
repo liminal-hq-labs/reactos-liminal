@@ -49,7 +49,9 @@ def test_the_compact_recipe_is_the_base_recipe_with_the_base_trim(base_recipe_pa
 	full, compact = load(base_recipe_path), load(compact_recipe_path)
 	assert compact.name == "afterglow-compact" and compact.section("trim", "profile") == "base"
 	assert compact.section("patchers", "list") == full.section("patchers", "list")
-	assert compact.section("settings", "reg_files") == full.section("settings", "reg_files")
+	assert [*compact.section("settings", "reg_files"), "ac97-volume-control"] == full.section(
+		"settings", "reg_files"
+	)  # the full image only (RL-96)
 	assert compact.section("inputs", "afterglow") == full.section("inputs", "afterglow")
 	assert compact.data["files"] == full.data["files"]
 
@@ -181,7 +183,15 @@ def test_a_reg_path_is_resolved_beside_the_recipe_that_lists_it(base_recipe_path
 		child_folder, "child.toml", f'[recipe]\nname = "child"\nextends = "{base_recipe_path}"\n[settings]\nreg_files = ["extra.reg"]\n'
 	)
 	listed = load(child).section("settings", "reg_files")
-	assert listed[:-1] == ["display", "quiet", "watermark-off", "afterglow-logon", "regional-canada", "pointer-defaults"]
+	assert listed[:-1] == [
+		"display",
+		"quiet",
+		"watermark-off",
+		"afterglow-logon",
+		"regional-canada",
+		"pointer-defaults",
+		"ac97-volume-control",
+	]
 	assert listed[-1] == str(child_folder / "extra.reg")
 
 
@@ -299,7 +309,7 @@ def test_the_base_recipe_labels_the_disc_afterglow_and_the_defaults_are_the_offi
 		"writer": ISO_WRITER_PIN,
 		"volume": "Afterglow",
 		"epoch": ISO_EPOCH,
-		"exclude_reg": ["ac97-preinstall", "ac97-volume-control"],
+		"exclude_reg": ["ac97-preinstall", "ac97-record-mic"],
 		"live_wallpapers": True,
 		"setup_theme": "afterglow",
 	}

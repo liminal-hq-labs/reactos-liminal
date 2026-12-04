@@ -66,10 +66,17 @@ def test_the_run_once_text_goes_through_agreg_inf(recipe):
 
 
 def test_the_registry_files_are_the_settings_files_minus_the_exclusions(recipe):
-	recipe.data["settings"]["reg_files"] = ["display", "quiet", "ac97-preinstall", "ac97-volume-control", "regional-canada"]
+	recipe.data["settings"]["reg_files"] = [
+		"display",
+		"quiet",
+		"ac97-preinstall",
+		"ac97-record-mic",
+		"ac97-volume-control",
+		"regional-canada",
+	]
 	every = settings.settings_files(recipe)
-	assert {"ac97-preinstall", "ac97-volume-control"} <= set(every)
-	assert list(firstboot.reg_file_names(recipe)) == [name for name in every if not name.startswith("ac97-")]
+	assert {"ac97-preinstall", "ac97-record-mic", "ac97-volume-control"} <= set(every)
+	assert list(firstboot.reg_file_names(recipe)) == [name for name in every if name not in ("ac97-preinstall", "ac97-record-mic")]
 	recipe.data["iso"]["exclude_reg"] = []
 	assert list(firstboot.reg_file_names(recipe)) == list(every)
 	recipe.data["iso"]["exclude_reg"] = ["display"]

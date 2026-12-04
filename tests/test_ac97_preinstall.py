@@ -135,7 +135,7 @@ def test_the_tool_keeps_new_and_changed_keys_and_drops_runtime_ones():
 	assert '"wave1"="wdmaud.drv"' in text and '"midi"' not in text and "RunOnce" not in text and "SessionInfo" not in text
 
 
-def test_the_volume_control_file_shows_the_master_line_and_the_microphone_only():
+def test_the_volume_control_file_shows_the_master_line_the_wave_line_and_the_microphone_only():
 	text = (REG_DIR / "ac97-volume-control.reg").read_text(encoding="utf-8")
 	assert text.splitlines()[0] == "Windows Registry Editor Version 5.00"
 	blocks = dict(re.findall(r"^\[.+\\AC'97 Sound Card\\(.+)\]\n\"LineStates\"=hex:((?:[0-9a-f,\\\n ]+))$", text, re.MULTILINE))
@@ -150,4 +150,17 @@ def test_the_volume_control_file_shows_the_master_line_and_the_microphone_only()
 		]
 		assert records and all(flags == 0 for flags, _ in records), name  # a listed line is shown; a line not listed is hidden
 		shown[name] = [line for _, line in records]
-	assert shown == {"Volume Control": ["Volume Control"], "Recording Control": ["Microphone"]}
+	# The driver gives the wave (PCM out) line no name, so its record has an empty one.
+	assert shown == {"Volume Control": ["Volume Control", ""], "Recording Control": ["Microphone"]}
+
+
+def test_the_record_file_selects_the_microphone_in_the_card_s_driver_settings():
+	text = (REG_DIR / "ac97-record-mic.reg").read_text(encoding="utf-8")
+	assert text.splitlines()[0] == "Windows Registry Editor Version 5.00"
+	keys = re.findall(r"^\[(.+)\]$", text, re.MULTILINE)
+	# The media class, the card's driver instance that the pre-install writes, and the key the driver reads its defaults from.
+	assert keys == [CCS + "Control\\Class\\{4d36e96c-e325-11ce-bfc1-08002be10318}\\0000\\Settings"]
+	assert "{{" not in text and "}}" not in text
+	# Two bytes, as the driver wants a word; 0x0000 selects the microphone for both sides (the driver's own default is Line In, 0x0404).
+	assert re.findall(r'^"(\w+)"=(.+)$', text, re.MULTILINE) == [("RecordSelect", "hex:00,00")]
+	assert keys[0].lower() in REG.lower()  # the pre-install writes the same key, so the instance is the card's

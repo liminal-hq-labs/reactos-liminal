@@ -61,7 +61,7 @@ def test_an_unknown_reg_file_is_refused_by_the_recipe(base_recipe_path, tmp_path
 	path = tmp_path / "r.toml"
 	path.write_text(
 		base_recipe_path.read_text().replace(
-			'reg_files = ["display", "quiet", "watermark-off", "afterglow-logon", "regional-canada", "pointer-defaults"]',
+			'reg_files = ["display", "quiet", "watermark-off", "afterglow-logon", "regional-canada", "pointer-defaults", "ac97-volume-control"]',
 			'reg_files = ["nope"]',
 		)
 	)

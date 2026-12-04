@@ -63,6 +63,7 @@ REG_FILES = (
 	"pointer-defaults",
 	"ac97-preinstall",
 	"ac97-volume-control",
+	"ac97-record-mic",
 )
 TRIM_PROFILES = ("none", "base")
 
@@ -443,7 +444,7 @@ SCHEMA: dict[str, Any] = {
 		"writer": (_writer, ISO_WRITER_PIN),
 		"volume": (_volume, "ReactOS"),
 		"epoch": (_int(0, 4_102_444_800), ISO_EPOCH),
-		"exclude_reg": (_reg_names, ["ac97-preinstall", "ac97-volume-control"]),
+		"exclude_reg": (_reg_names, ["ac97-preinstall", "ac97-record-mic"]),
 		"live_wallpapers": (_bool, True),
 		"setup_theme": (_choice("afterglow", "stock"), "afterglow"),
 	},
