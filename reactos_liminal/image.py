@@ -25,6 +25,7 @@ from .afterglow import fetch_afterglow, prepare_afterglow
 from .audit import audit_for_recipe, audit_image
 from .fetch import sha256_file
 from .install import golden_path
+from .isotree import source_epoch
 from .licences import IMAGE_CHANGES, TEXTS, ChangeRecord, PatchChange, write_licence_files
 from .lnk import make_lnk
 from .lock import build_lock
@@ -454,7 +455,7 @@ def _build_into(
 		scratch = Path(scratch_name)
 		log("image", "1. copy the golden disk")
 		_copy_sparse(golden, out)
-		disk = FatImage(out)
+		disk = FatImage(out, epoch=source_epoch(recipe))
 
 		log("image", f"2. patchers: {', '.join(patcher_names) or 'none'}")
 		record = ChangeRecord(trim_profile=profile.name)

@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 import os
 import pty
+import re
 import shutil
 import signal
 import sys
@@ -91,3 +92,24 @@ def test_a_controlling_terminal_that_never_answers_cannot_hang_mtools(fat, tmp_p
 	finally:
 		os.close(master_fd)
 	assert os.waitstatus_to_exitcode(status) == 0 and not fat.exists("locked.sys")
+
+
+def test_files_and_folders_carry_the_epoch_not_the_host_clock(fat, tmp_path):
+	source = tmp_path / "a.txt"
+	source.write_bytes(b"hello")
+	fat.make_directory("Sub")
+	fat.copy_in(source, "Sub/a.txt")
+	fat.copy_in(source, "Sub/a.txt")  # `mcopy -o` over an existing file stamps it again
+	listing = fat.run("mdir", "-a", "::/Sub").stdout.decode()
+	# 1756425600 is 2025-08-29 00:00 UTC; the `.` and `..` entries of the new folder carry it too
+	assert len(re.findall(r"2025-08-29\s+0:00", listing)) == 3
+	assert str(fat.epoch) == fat.env["SOURCE_DATE_EPOCH"] and fat.env["TZ"] == "UTC"
+
+
+def test_an_explicit_epoch_wins(tmp_path):
+	from tests.conftest import make_fat_image
+
+	disk = make_fat_image(tmp_path / "disk.img")
+	other = type(disk)(disk.image, epoch=1_000_000_000)
+	other.make_directory("Old")
+	assert "2001-09-09" in other.run("mdir", "::/").stdout.decode()

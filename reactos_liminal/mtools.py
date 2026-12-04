@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 from .fatcheck import FatCheckError, check_not_running, validate_image
+from .recipe import ISO_EPOCH
 
 PARTITION_OFFSET = 1048576  # the install puts the one partition at 1 MiB
 
@@ -22,11 +23,14 @@ class MtoolsError(Exception):
 class FatImage:
 	"""The first partition of a raw disk image. Paths are inside the partition, with forward slashes: `ReactOS/system32/user32.dll`."""
 
-	def __init__(self, image: Path, offset: int = PARTITION_OFFSET):
+	def __init__(self, image: Path, offset: int = PARTITION_OFFSET, epoch: int | None = None):
 		self.image = Path(image)
 		self.spec = f"{self.image}@@{offset}"
 		self.offset = offset
-		self.env = dict(os.environ, MTOOLS_SKIP_CHECK="1")
+		# mtools stamps every file and folder it writes with the host clock. `SOURCE_DATE_EPOCH` (read as UTC with `TZ`) makes it stamp
+		# the recipe's epoch instead, so two builds write the same directory entries.
+		self.epoch = epoch if epoch is not None else int(os.environ.get("SOURCE_DATE_EPOCH") or ISO_EPOCH)
+		self.env = dict(os.environ, MTOOLS_SKIP_CHECK="1", SOURCE_DATE_EPOCH=str(self.epoch), TZ="UTC")
 		self._validated = False
 
 	def validate(self) -> None:
