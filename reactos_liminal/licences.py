@@ -244,6 +244,11 @@ def disc_notice_text() -> str:
 		f"silently to install WineVDM into Program Files\\otvdm (GPL-2.0, by otya128 and its contributors, {WINEVDM_URL}). The installed",
 		f"build was linked on 2021-11-18, after v0.8.1 and not a tagged release; its source is upstream commit {WINEVDM_COMMIT}",
 		f"({WINEVDM_SOURCE_URL}).",
+		"",
+		"Setup art. Afterglow's art replaces ReactOS's own bitmaps in three programs, which stay ReactOS code under the GPL: i386\\reactos.exe",
+		"(graphical Setup, first stage), and reactos\\system32\\syssetup.dll and userinit.exe (the live environment's copies; Setup installs the",
+		"same two files from i386\\afterglow.cab). Only bitmap resources differ from the official files; the copyright notices stay. CHANGES.txt",
+		"lists each file with its SHA-256 before and after, and the corresponding source is offered above.",
 	]
 	return to_ascii("\n".join(lines) + "\n")
 

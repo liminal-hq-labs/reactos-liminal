@@ -157,6 +157,13 @@
 				"ReactOS/winsxs/x86_microsoft.windows.common-controls_6595b64144ccf1df_6.0.2600.2982_none_deadbeef/comctl32.dll": "628b922121f034b37e581dadf710852a39528d978e733d984687fce6dd4f5bfe",
 				"ReactOS/system32/imageres.dll": "5b401425a629bb79d069c4daa5b865fec1506e58876e1f3fe82a85189896d3b3"
 			}
+		},
+		"setup-art": {
+			"a8ffd1234093550918d106fdecf2a1149ffcff71bc2c5fc3bef4823f60e6d7e0": {
+				"ReactOS/system32/syssetup.dll": "b67ecf11dce633e7830ff4b1136a3645f3a5ddf3024cb5c1e28e3c1d8e5d5f8a",
+				"ReactOS/system32/userinit.exe": "090c2d72da374b52598c8ef4ec387603a91fe05f98b7cf4b7a322bf69aac09bc",
+				"i386/reactos.exe": "9b6457b8674b2c1aa2a57a10b31d69b56c0ff7c7e8e2c59c36a3fb34c1650a88"
+			}
 		}
 	}
 }

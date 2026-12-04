@@ -16,6 +16,7 @@ from pathlib import Path
 from .fetch import sha256_file
 from .install import golden_key, golden_path, render_unattend
 from .isotree import CABINET_WRITER_PIN
+from .patch_setup_art import SPEC_FILE as SETUP_ART_FILE
 from .patch_textmode import PALETTE_FILE
 from .recipe import Recipe, is_reg_path, is_remote_build
 from .rustbuild import tar_path
@@ -89,7 +90,10 @@ def build_lock(recipe: Recipe) -> dict:
 	sound_switches = recipe.section("sounds")
 	sound_lock = {**sound_switches, "pins_sha256": sha256_file(SOUND_PINS_FILE)} if any(sound_switches.values()) else {}
 	# The data files a patcher reads that are not inputs of their own: a swapped palette makes a different `blue.sys`.
-	patcher_files = {"textmode_palette": sha256_file(PALETTE_FILE)} if "afterglow.textmode" in recipe.section("patchers", "list") else {}
+	patcher_list = recipe.section("patchers", "list")
+	patcher_files = {"textmode_palette": sha256_file(PALETTE_FILE)} if "afterglow.textmode" in patcher_list else {}
+	if "afterglow.setup-art" in patcher_list:  # the stock sums and the disc file the patcher guards
+		patcher_files["setup_art"] = sha256_file(SETUP_ART_FILE)
 	return {
 		"schema": LOCK_SCHEMA,
 		"recipe": recipe.name,

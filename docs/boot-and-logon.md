@@ -12,7 +12,7 @@ The `afterglow-logon` registry file (`guest/reg/afterglow-logon.reg`, listed in 
 
 **Off switch.** Delete the `GinaDLL` value (or leave `afterglow-logon` out of `reg_files`): winlogon falls back to the stock `msgina.dll`. No other file changes.
 
-**Not patched.** The Setup bitmaps (`reactos.exe`, `syssetup.dll`) need art Afterglow has not drawn yet; they follow when it does. The Shut Down dialog art is `afterglow.dialog-bitmaps`'s, and the cold-boot backdrop colours are below.
+**Setup bitmaps.** See [Setup and the live first page](#setup-and-the-live-first-page-afterglowsetup-art) below. The Shut Down dialog art is `afterglow.dialog-bitmaps`'s, and the cold-boot backdrop colours are below.
 
 ## Cold-boot colours: `afterglow.colours`
 
@@ -61,3 +61,25 @@ The palette is `reactos_liminal/textmode_palette.json`: navy background, cream t
 - no frame from the display mode being set to the settled desktop may show ReactOS's stock blue (58, 110, 165), which is what `afterglow.colours` removes (the guard fails on an image built without it).
 
 Set `RL_TEST_IMAGE` to the built image. The test copies it, so the image is not written. Run it through `flock ~/.cache/reactos-liminal/qemu.lock` so only one QEMU runs at a time.
+
+## Setup and the live first page: `afterglow.setup-art`
+
+Three ReactOS programs draw the first things a person sees of the disc, and each carries ReactOS's own logo or panel. The art is Afterglow's (`desktop/setup/`, with the About banner and the logon bar reused); this repository writes it, guarded like the other bitmap patchers (RL-93).
+
+| File | Where it is | Bitmaps | Shown on |
+|---|---|---|---|
+| `i386/reactos.exe` | the disc only; graphical Setup, the first stage, started by "Install ReactOS" on the live disc | 100 watermark (164 x 400), 101 header mark (49 x 49) | the Start, Finish and Abort pages (watermark), every interior page (header) |
+| `ReactOS/system32/syssetup.dll` | the image, the second cabinet and the live disc's loose copy | 100 and 101 (the same two), 106 banner and 107 bar (413 x 72 and 413 x 5, Afterglow's About banner and logon bar) | the second stage's Welcome and Finish pages, the interior pages' header, and the "Please wait" status box |
+| `ReactOS/system32/userinit.exe` | the image, the second cabinet and the live disc's loose copy | 100 the live logo (320 x 159, 24-bit) and 101 its 8-bit alpha mask | the live disc's language page and start page ("Run ReactOS Live CD" / "Install ReactOS") |
+
+- **The patcher** reads the `bitmaps` rows of Afterglow's `map.json` for `syssetup.dll` and `userinit.exe`, renders each art folder with its own `render.py` (checked against that folder's `SHA256SUMS`), and writes with the functions `afterglow.dialog-bitmaps` uses. The stock file must have the SHA-256 in `reactos_liminal/setup_art.json`; a bitmap whose stock size or depth is not what the map says is refused, and the result must be the one pinned in `pins/icon-families.json`, family `setup-art`. `userinit.exe` is on every logon path, so its only change is the two bitmaps' bytes, in place, behind that guard. The theme previews (102 to 105) stay stock.
+- **The watermark** is 24-bit over its 8-bit slot, so it goes in a new section the resource's entry points at (RL-93.3). The wizard draws it from the top: only rows 0 to about 314 show at 96 DPI, so nothing that matters sits below row 300 (RL-93.4).
+- **`i386/reactos.exe`** is not on the image, so `rl iso` copies the two wizard bitmaps from the image's patched `syssetup.dll` into the stock program (step 6a of [the assembly](iso.md#assembly), RL-93.2). `rl pin` records the result from the official ISO.
+- **The live disc** replaces the loose `reactos/system32/syssetup.dll` and `userinit.exe` by the existing rule for patched files (RL-84.4): only when the disc's copy has the patcher's stock sum. The installed system gets the same two files from the second cabinet, over `reactos.cab`'s.
+- **Off switch.** Leave `afterglow.setup-art` out of `patchers.list` (it is in the base and compact recipes). Setup, the status box and the live pages return to ReactOS's own art on the image and on the disc; `rl iso` then leaves `i386/reactos.exe` stock and says so in `CHANGES.txt`. One switch covers all three files.
+- **What stays ReactOS's.** The page texts ("Welcome to the ReactOS Setup Wizard", "ReactOS LiveCD"), the window icons (the ReactOS orb icon of `reactos.exe`), the theme previews and `welcome.exe`'s autorun banner. The status banner keeps ReactOS's copyright line.
+- **Checked.** See [the Setup art evidence](#setup-art-evidence) for what was looked at in a running system and what was not.
+
+### Setup art evidence
+
+QEMU frames (not committed) of the published disc and of a throwaway copy of the built disk show the live lockup, graphical Setup's Start, interior and Abort pages, and the second stage's Welcome, interior, Finish and "Please wait" pages with Afterglow's art. Not verified: a first install the way a person runs it (the second stage was re-run on an installed copy), the pages between Welcome and Finish other than those listed, 120 DPI, depths below 24-bit, the 8-bit fallback, and any machine other than QEMU.

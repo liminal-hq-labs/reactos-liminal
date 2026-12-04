@@ -17,6 +17,7 @@ The patchers take their list of groups from Afterglow's `desktop/icons/map.json`
 1. resolves `REF` to a commit and fetches that commit's source;
 2. measures the tar sum, the style sum and the wallpaper sum, and rewrites those lines of `[inputs.afterglow]` (nothing else in the recipe file changes); it also renders every scene the source draws and rewrites `pins/afterglow-wallpapers.json` with the commit and each scene's BMP sum;
 3. runs the icon and bitmap patchers (with the pointer, Start and logon patchers whose copies they build on) against the golden disk in a recording mode and replaces the results in `pins/shell32-icons.json` and `pins/icon-families.json` (an icon set no longer in use is dropped);
+   The `setup-art` family also holds the result for the disc's `i386/reactos.exe`, which `rl pin` computes from the official ISO in the work directory's `dl/` and the patched `syssetup.dll` (RL-93.2).
 4. runs every patcher the recipe lists with the new pins, so a stale pin fails here and not at the end of an image build.
 
 `./rl pin recipes/afterglow.toml` alone re-measures the current pin, and `--check` changes nothing and exits 1 if any hash is stale (a drift check for CI or after editing a table). A patcher that pins its own result in code (`afterglow.logon`, `afterglow.start` and `afterglow.boot`) still needs that constant moved by hand when Afterglow changes that art; `rl pin` reports it with the patcher's own message.

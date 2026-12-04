@@ -18,6 +18,7 @@ from .patch_dialog_bitmaps import dialog_bitmaps
 from .patch_family import cpl_icons, dialog_icons, map_icons, program_icons
 from .patch_icons import afterglow_icons
 from .patch_logon import afterglow_logon
+from .patch_setup_art import setup_art
 from .patch_start import afterglow_start
 from .patch_textmode import afterglow_textmode_patch
 
@@ -56,6 +57,7 @@ PATCHERS = {
 	"afterglow.map-icons": map_icons,
 	"afterglow.toolbar-bitmaps": toolbar_bitmaps,
 	"afterglow.dialog-bitmaps": dialog_bitmaps,
+	"afterglow.setup-art": setup_art,
 	"afterglow.logon": afterglow_logon,
 	"afterglow.boot": afterglow_boot,
 	"afterglow.colours": afterglow_colours_patch,

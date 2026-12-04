@@ -13,6 +13,7 @@
 #   4. unattend.inf [Shell]  the Afterglow visual style (the published disc and, in its answers, the install CD)
 #   5. the menu              Afterglow text and colours, the live boot's logo kernel and its stock fallback entry
 #   6. the live environment  `isolive.apply_live`: style, registry, patched loose files (`blue.sys` in both places), wallpapers, links
+#   6a. graphical Setup      `i386/reactos.exe` takes the wizard bitmaps of the image's patched `syssetup.dll` (RL-93.2)
 #   7. the notices           `LICENSES/`, `NOTICE.txt` and `CHANGES.txt` from the image, with a "Disc changes" section added
 #   8. the checks and the write; for the published disc, `check_no_answers` first and a read-back of the written disc after
 #
@@ -25,7 +26,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import isolive, patch_boot, patch_textmode
+from . import isolive, patch_boot, patch_setup_art, patch_textmode
 from .cabinet_payload import PayloadFile, validate
 from .fetch import FetchError, has_hash
 from .firstboot import FirstBootError, build_agsetup
@@ -81,6 +82,7 @@ class Assembly:
 	outside: list[PayloadFile] = field(default_factory=list)  # files for folders outside the install folder, copied at the first logon
 	removed_from_setup: list[str] = field(default_factory=list)
 	textmode: bool = False
+	setup_program: str = ""  # SHA-256 of the disc's `i386/reactos.exe` when it carries the Setup art
 	theme: bool = False
 	kernel: bool = False
 	nonce: str = ""
@@ -258,6 +260,53 @@ def check_textmode(tree: Path, manifest: Manifest, assembly: Assembly) -> None:
 	assembly.notes.append("blue.sys: the Afterglow text-mode palette, in " + " and ".join(patch_textmode.DISC_PATHS))
 
 
+def apply_setup_program(tree: Path, manifest: Manifest, read: Callable[[str], bytes], assembly: Assembly) -> None:
+	"""Graphical Setup's `i386/reactos.exe` (the first stage; it is only on the disc) takes the two wizard bitmaps of the image's
+	patched `syssetup.dll`, when `afterglow.setup-art` patched it. The stock program must be the 0.4.16 file, the image's file must be
+	the manifest's and a pinned result of that art, and the result must be the pinned `i386/reactos.exe`; it is written as a new file
+	over the name (RL-84.5). A rerun on a tree that already holds the result changes nothing."""
+	spec = patch_setup_art.load_spec()
+	program = spec["program"]
+	entry = manifest.entry(patch_setup_art.SYSSETUP)
+	if entry is None or entry.kind != "patched" or entry.source.get("name") != patch_setup_art.PATCHER:
+		assembly.notes.append(f"{program['path']}: graphical Setup keeps its stock art (the image has no afterglow.setup-art)")
+		return
+	if entry.stock_sha256 != next(item["stock_sha256"] for item in spec["files"] if item["path"] == entry.path):
+		raise IsoError(f"the image's {entry.path} was not made from the stock file afterglow.setup-art is written for")
+	patched = read(entry.path)
+	if sha256_bytes(patched) != entry.sha256:
+		raise IsoError(f"{entry.path}: its bytes do not match the manifest's SHA-256")
+	expected = patch_setup_art.pinned_program_result(entry.sha256)
+	if expected is None:
+		raise IsoError(f"the image's {entry.path} is not a pinned result of afterglow.setup-art (run `rl pin`)")
+	target = isolive.find_path(tree, program["path"])
+	if target is None:
+		raise IsoError(f"{program['path']} is not on the official disc")
+	held = target.read_bytes()
+	if sha256_bytes(held) != expected:
+		try:
+			result = patch_setup_art.setup_program_bytes(held, patched)
+		except patch_setup_art.PatchError as error:
+			raise IsoError(str(error)) from error
+		if sha256_bytes(result) != expected:
+			raise IsoError(f"{program['path']} would be {sha256_bytes(result)}, the pin says {expected}")
+		isolive.write_replacing(target, result)
+	assembly.setup_program = expected
+	assembly.notes.append(
+		f"{program['path']}: graphical Setup's wizard watermark and header are Afterglow's, copied from the image's {entry.path} "
+		f"(SHA-256 before {program['stock_sha256']}, after {expected})"
+	)
+
+
+def check_setup_program(tree: Path, assembly: Assembly) -> None:
+	"""The tree's `i386/reactos.exe` is the pinned result when the assembly wrote it."""
+	if not assembly.setup_program:
+		return
+	path = tree / patch_setup_art.load_spec()["program"]["path"]
+	if not path.is_file() or sha256_bytes(path.read_bytes()) != assembly.setup_program:
+		raise IsoError(f"{path.relative_to(tree).as_posix()} is not the Afterglow Setup program")
+
+
 def disc_notices(image: Path, destination: Path) -> list[str]:
 	"""Copy `LICENSES/`, `NOTICE.txt` and `CHANGES.txt` out of the image into the tree. Returns the names on the disc. A missing file
 	means `rl image` has not written them, and a remaster without the notices is not published."""
@@ -374,6 +423,8 @@ def assemble_tree(
 		assembly.notes.append("reactos/Web/Wallpaper: the live environment keeps the stock wallpapers (iso.live_wallpapers is false)")
 	assembly.live = isolive.apply_live(tree, live_manifest, read, recipe, afterglow_files=afterglow_files)
 	check_textmode(tree, manifest, assembly)
+	apply_setup_program(tree, manifest, read, assembly)
+	check_setup_program(tree, assembly)
 	names = disc_notices(image, tree)
 	assembly.notes.append(f"{', '.join(names[:2])} and {DISC_FOLDER}/ added from the image; CHANGES.txt carries this section")
 	add_disc_changes(tree, assembly)
@@ -414,6 +465,10 @@ def check_written_disc(iso: Path, assembly: Assembly, published: bool) -> None:
 		blues = {read_disc_file(iso, name) for name in patch_textmode.DISC_PATHS}
 		if len({sha256_bytes(data) for data in blues}) != 1 or sha256_bytes(blues.pop()) != patch_textmode.RESULT_SHA256:
 			raise IsoError("the written disc's blue.sys files are not the Afterglow text-mode file")
+	if assembly.setup_program:
+		program = patch_setup_art.load_spec()["program"]["path"]
+		if sha256_bytes(read_disc_file(iso, program)) != assembly.setup_program:
+			raise IsoError(f"the written disc's {program} is not the Afterglow Setup program")
 	if published:
 		check_disc_has_no_answers(iso, names)
 
