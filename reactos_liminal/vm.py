@@ -43,7 +43,9 @@ KEY_NAMES = {
 
 # The machine definition, recorded in each VM's metadata beside the QEMU version.
 MACHINE = "pc"
-CPU = "pentium3"
+# The vendor is pinned because under KVM `pentium3` keeps the host's CPUID vendor: a golden disk installed on an AMD runner then sees an
+# Intel runner's CPU as new hardware, installs it and grows the SYSTEM hive. A Pentium III is Intel, so every host reports the same.
+CPU = "pentium3,vendor=GenuineIntel"
 
 # What a recorded process turned out to be.
 OURS, GONE, NOT_OURS, UNKNOWN = "ours", "gone", "not-ours", "unknown"
