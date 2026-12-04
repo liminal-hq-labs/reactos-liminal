@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, doctor
+from . import __version__, doctor, icon_sizes
 from . import sounds as sounds_module
 from .afterglow import fetch_afterglow, prepare_afterglow
 from .audit import audit_for_recipe, audit_image
@@ -25,6 +25,7 @@ from .lock import REQUIRABLE, LockError, cache_keys, failures, verify, write_loc
 from .manifest import ManifestError, build_manifest, job_summary, parse_pairs, write_manifest
 from .mtools import FatImage, MtoolsError
 from .parts import PartsError, make_parts
+from .patch_family import load_families
 from .patchers import PatchError
 from .paths import WorkDirError, resolve_work
 from .pin import PinError, pin_afterglow, pin_savers
@@ -324,6 +325,24 @@ def _cmd_parts(args: argparse.Namespace) -> int:
 	return 0
 
 
+def _cmd_icon_sizes(args: argparse.Namespace) -> int:
+	golden, image = Path(args.golden), Path(args.image)
+	for disk in (golden, image):
+		if not disk.is_file():
+			print(f"rl: no such image: {disk}", file=sys.stderr)
+			return 2
+	found, skipped = icon_sizes.survey(FatImage(golden), FatImage(image), icon_sizes.patched_paths(load_families()))
+	text = icon_sizes.render(found, skipped)
+	if args.out:
+		Path(args.out).write_text(text)
+	else:
+		print(text, end="")
+	risks = [group for group in found if group.risk]
+	for group in risks:
+		print(f"risk: {group.path} group {group.group} is 16 px in stock and holds {group.patched} now", file=sys.stderr)
+	return 1 if risks else 0
+
+
 def _cmd_audit(args: argparse.Namespace) -> int:
 	image = Path(args.image)
 	if not image.is_file():
@@ -575,6 +594,15 @@ def build_parser() -> argparse.ArgumentParser:
 		help="fail on any dead entry; by default only shortcuts, Run keys, the Winlogon shell and control panel applets fail",
 	)
 	sub.set_defaults(func=_cmd_audit)
+
+	sub = commands.add_parser(
+		"icon-sizes",
+		help="compare the icon frame sizes of a finished image with its golden disk and list every group that gained a size",
+	)
+	sub.add_argument("golden", help="the golden disk, the stock files (read only)")
+	sub.add_argument("image", help="the finished disk image (read only)")
+	sub.add_argument("--out", metavar="FILE", help="write the Markdown report here instead of printing it")
+	sub.set_defaults(func=_cmd_icon_sizes)
 
 	add_compare_parser(commands, _add_work)
 	add_release_parser(commands)

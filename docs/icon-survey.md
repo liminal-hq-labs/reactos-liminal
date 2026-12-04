@@ -207,7 +207,7 @@ Many applet, tray and dialog groups hold one or two 32 px frames, not nine. The 
 | `stobject.dll` 406 to 410, 420, 421 (tray states) | 2 (`16@8`, `16@32`) | `32`, `16` |
 | `msgina.dll` and `agmsgina.dll` 115 | 2 (`32@8`, `32@32`) | `32`, `16` |
 
-Every other group named in this pass has three or more frame ids and gets 48, 32 and 16 px. `main.cpl` 104, 601 and 607, `stobject.dll` 230, 231 and 400 to 405, 412 and 413, the programs' groups and `devmgr.dll` 20 are in that case. A group's frames at a size the stock group holds twice (a 32 px 8-bit and 32-bit pair) become one 32-bit frame, so the group lists fewer frames than before.
+Every other group named in this pass has three or more frame ids and gets 48, 32 and 16 px, except a group the stock file holds at 16 px only, which keeps one 16 px frame (RL-94: the Volume Control's balance speakers, `sndvol32.exe` 302 and 303, are drawn into a layout sized for 16 px). `main.cpl` 104, 601 and 607, `stobject.dll` 230, 231 and 400 to 405, 412 and 413, the programs' groups and `devmgr.dll` 20 are in that case. A group's frames at a size the stock group holds twice (a 32 px 8-bit and 32-bit pair) become one 32-bit frame, so the group lists fewer frames than before.
 
 ### Dialog bitmaps
 

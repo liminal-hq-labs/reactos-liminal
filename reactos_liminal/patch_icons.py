@@ -34,6 +34,7 @@ SECTION_NAME = b".agico"
 SECTION_FLAGS = 0x40000040  # initialized data, readable
 PINS_FILE = Path(__file__).resolve().parent.parent / "pins" / "shell32-icons.json"
 SIZES = (48, 32, 16)  # the sizes ReactOS asks for; never 24
+SMALL = 16  # a group the stock file holds at this size or smaller only is written at 16 px only
 FIT_PREFERENCE = (32, 16, 48)  # the sizes a fitted group adds when it has an id to spare, in order
 
 
@@ -140,12 +141,19 @@ def fitted_sizes(stock_frames: list[GroupFrame]) -> list[int]:
 	return sorted(sizes, reverse=True)
 
 
+def small_only(frames: list[GroupFrame]) -> bool:
+	"""Whether a stock group holds nothing larger than 16 px. Code that loads such a group draws it small (a balance speaker, a tray
+	glyph, a tooltip icon) in a layout sized for 16 px, so a larger frame would be picked up and overflow it."""
+	return bool(frames) and all(frame.width <= SMALL for frame in frames)
+
+
 def patch_icon_groups(stock: bytes, icons: dict[int, bytes]) -> tuple[bytes, list[str]]:
 	"""Replace the icon groups in a PE file (shell32.dll, a .cpl, a program). `icons` maps a group id to the bytes of its .ico file.
-	Returns the new file and a line per group. A group with three or more frame ids of its own gets the three sizes 48, 32 and 16. A
-	group with fewer (one or two frames, such as a 32 px applet icon) is fitted: it keeps the sizes the stock group holds, and takes
-	a spare id for the next size down when it has one; no resource is added, so the directory never grows. Raises PatchError when a
-	group is missing, owns no frame id, or the icon has a frame that is not 32-bit."""
+	Returns the new file and a line per group. A group the stock file holds at 16 px only (every frame of it, whatever its depth) gets
+	one 16 px frame, so the code that loads it sees the size it was laid out for. A group with three or more frame ids of its own
+	gets the three sizes 48, 32 and 16. A group with fewer (one or two frames, such as a 32 px applet icon) is fitted: it keeps the
+	sizes the stock group holds, and takes a spare id for the next size down when it has one; no resource is added, so the directory
+	never grows. Raises PatchError when a group is missing, owns no frame id, or the icon has a frame that is not 32-bit."""
 	try:
 		pe = PeFile(stock)
 		groups = pe.data_entries(RT_GROUP_ICON)
@@ -174,8 +182,9 @@ def patch_icon_groups(stock: bytes, icons: dict[int, bytes]) -> tuple[bytes, lis
 				new[width] = image
 			if not stock_frames:
 				raise PatchError(f"group {group_id} has no frame ids of its own to write")
-			fitted = len(available) < len(SIZES)
-			sizes = fitted_sizes(stock_frames) if fitted else SIZES
+			small = small_only(parse_group(pe.entry_data(groups[group_id][0])))
+			fitted = small or len(available) < len(SIZES)
+			sizes = [SMALL] if small else fitted_sizes(stock_frames) if fitted else SIZES
 			if any(size not in new for size in sizes):
 				raise PatchError(f"the icon for group {group_id} lacks one of the sizes {', '.join(str(size) for size in sizes)}")
 			# Give each new frame a stock frame id of the same size and depth where there is one, then any other unused id.

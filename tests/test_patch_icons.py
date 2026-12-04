@@ -92,6 +92,29 @@ def test_the_fitted_sizes_are_the_stock_sizes_then_the_next_size_down(stock_fram
 	assert [frame.width for frame in group_of(PeFile(new), 5)] == expected_sizes
 
 
+def test_a_group_the_stock_file_holds_at_16_px_only_gets_one_16_px_frame_in_the_32_bit_slot():
+	"""Like the Volume Control's balance speakers: three 16 px frames (4, 8 and 32 bits). A 32 or 48 px frame would overflow the layout."""
+	frames = {index: dib(16, index) for index in range(1, 4)}
+	stock = make_dll({302: [(1, 16, 4), (2, 16, 8), (3, 16, 32)]}, frames)
+	new, report = patch_icons.patch_icon_groups(stock, {302: ico(0x20)})
+	pe = PeFile(new)
+	assert [(frame.width, frame.bit_count, frame.icon_id) for frame in group_of(pe, 302)] == [(16, 32, 3)]
+	assert pe.entry_data(pe.data_entries(RT_ICON)[3][0]) == dib(16, 0x20)
+	assert "fitted to 16 px" in report[0]
+
+
+def test_a_group_with_two_16_px_frames_is_not_given_a_32_px_one():
+	frames = {1: dib(16, 1), 2: dib(16, 2)}
+	new, _ = patch_icons.patch_icon_groups(make_dll({5: [(1, 16, 8), (2, 16, 32)]}, frames), {5: ico(0x20)})
+	assert [(frame.width, frame.icon_id) for frame in group_of(PeFile(new), 5)] == [(16, 2)]
+
+
+def test_a_group_with_a_larger_stock_frame_is_not_small_only():
+	assert not patch_icons.small_only(group_of(PeFile(stock_dll()), 30))
+	assert patch_icons.small_only([patch_icons.GroupFrame(16, 16, 0, 1, 8, 0, 1), patch_icons.GroupFrame(16, 16, 0, 1, 32, 0, 2)])
+	assert not patch_icons.small_only([])
+
+
 def test_a_fitted_group_never_uses_an_id_another_group_lists():
 	frames = {index: dib(16, index) for index in range(1, 4)}
 	groups = {1: [(1, 48, 32), (2, 32, 32), (3, 16, 32)], 2: [(3, 16, 32)]}
