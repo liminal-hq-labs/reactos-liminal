@@ -20,7 +20,7 @@ A recipe is a TOML file. `rl explain RECIPE` prints it resolved (after `extends`
 | `[sounds]` | `scheme` (the Afterglow sound scheme: files in `ReactOS\media` and its registry file), `samples` (the `C:\Sounds` folder); see [sounds.md](sounds.md) | `false`, `false` (the base recipe sets both `true`) |
 | `[trim]` | `profile`: `none` or `base`; `extra`: a list of trim files, resolved relative to the recipe that lists them, applied after the profile | `none`; no extras |
 | `[patchers]` | `list`: `afterglow.pointers`, `afterglow.start`, `afterglow.icons`, `afterglow.cpl-icons`, `afterglow.program-icons`, `afterglow.dialog-icons`, `afterglow.map-icons`, `afterglow.toolbar-bitmaps`, `afterglow.dialog-bitmaps`, `afterglow.logon`, `afterglow.colours`, `afterglow.textmode`, `afterglow.boot` | `[]` (the base recipe lists all of them, in an order the loader checks: a patcher that builds on another's copy of a file is listed after it) |
-| `[outputs.disk]` | `zero_free` | `true` |
+| `[outputs.disk]` | `zero_free`, `normalise` (the parts' normal form, which needs `zero_free`) | `true`, `true` |
 | `[outputs.parts]` | `chunk_size`, `zstd_level` | `8MiB`, `19` |
 
 Hashes are 64 lowercase hex digits; the Afterglow commit is the full 40 digits. A size is a number of bytes or a string such as `"8MiB"`. `chunk_size` is a power of two of at least 64 KiB.

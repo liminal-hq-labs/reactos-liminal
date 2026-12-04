@@ -446,6 +446,7 @@ SCHEMA: dict[str, Any] = {
 	"outputs": {
 		"disk": {
 			"zero_free": (_bool, True),
+			"normalise": (_bool, True),
 		},
 		"parts": {
 			"chunk_size": (_chunk, DEFAULT_CHUNK_SIZE),

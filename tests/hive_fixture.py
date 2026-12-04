@@ -91,4 +91,5 @@ def build_hive(tree: dict) -> bytes:
 	base = bytearray(0x1000)
 	base[0:4] = b"regf"
 	struct.pack_into("<I", base, 0x24, root)
+	struct.pack_into("<I", base, 0x28, len(cells.data))  # the length of the bins
 	return bytes(base) + bytes(cells.data)

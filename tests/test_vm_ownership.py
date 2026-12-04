@@ -296,7 +296,13 @@ def test_spaces_stay_one_argument_and_commas_in_the_machine_directory_are_refuse
 
 def test_the_machine_definition_is_unchanged(tmp_path):
 	command = PrivateVm(tmp_path).command(VmSpec(disk=Path("d.img"), memory_mb=64, accel="kvm"))
-	assert command[command.index("-machine") : command.index("-machine") + 5] == ["-machine", "pc", "-cpu", "pentium3,vendor=GenuineIntel", "-m"]
+	assert command[command.index("-machine") : command.index("-machine") + 5] == [
+		"-machine",
+		"pc",
+		"-cpu",
+		"pentium3,vendor=GenuineIntel",
+		"-m",
+	]
 
 
 def test_a_second_holder_of_a_lock_is_refused_with_who_has_it(tmp_path, host):
