@@ -155,3 +155,35 @@ def test_cli_hash_and_check(dist, tmp_path, capsys):
 	(dist / "state.bin.zst").write_bytes(b"x")
 	assert main(["hash", "--check", str(sums), "--base", str(dist)]) == 1
 	assert "FAILED: state.bin.zst" in capsys.readouterr().err
+
+
+def test_the_manifest_records_the_golden_disk_and_the_settings_result(base_recipe_path, dist):
+	result = {"completed": True, "guest_actions": 12, "registry_values_checked": 213, "audit_blocking": 0}
+	manifest = build_manifest(
+		load(base_recipe_path), dist, built="2026-12-03T00:00:00Z", settings_result=result, golden_disk_sha256="c" * 64
+	)
+	assert manifest["pinned"]["golden_disk_sha256"] == "c" * 64
+	assert manifest["settings"] == {"applied": True, "guest_actions": 12, "registry_values_checked": 213, "audit_blocking": 0}
+	assert "reproducible against the same golden disk" in job_summary(manifest)
+	assert "golden_disk_sha256" not in build_manifest(load(base_recipe_path), dist, built="2026-12-03T00:00:00Z")["pinned"]
+
+
+def test_the_cli_hashes_the_golden_disk_and_reads_the_settings_record(base_recipe_path, dist, tmp_path):
+	golden = tmp_path / "golden.img"
+	golden.write_bytes(b"golden")
+	record = tmp_path / "afterglow.img.settings.json"
+	record.write_text('{"completed": true, "guest_actions": 3, "registry_values_checked": 4, "audit_blocking": 0}')
+	out = tmp_path / "manifest.json"
+	argv = ["manifest", str(base_recipe_path), str(dist), "--out", str(out), "--golden-disk", str(golden), "--settings-result", str(record)]
+	assert main(argv) == 0
+	document = json.loads(out.read_text())
+	assert document["pinned"]["golden_disk_sha256"] == hashlib.sha256(b"golden").hexdigest()
+	assert document["settings"]["applied"] is True
+
+
+def test_the_build_workflow_gives_the_manifest_the_settings_record_and_the_golden_disk():
+	from reactos_liminal.paths import REPO
+
+	workflow = (REPO / ".github" / "workflows" / "build.yml").read_text()
+	line = next(text for text in workflow.splitlines() if "./rl manifest" in text)
+	assert "--settings-result" in line and "afterglow.img.settings.json" in line and "--golden-disk" in line

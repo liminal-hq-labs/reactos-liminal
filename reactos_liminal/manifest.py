@@ -77,10 +77,12 @@ def build_manifest(
 	peak_disk_mb: int = 0,
 	built: str | None = None,
 	settings_result: dict | None = None,
+	golden_disk_sha256: str | None = None,
 ) -> dict:
 	"""The manifest document. `built` is a UTC timestamp; it defaults to `$SOURCE_DATE_EPOCH` if set, else now. `settings_result` is
 	the completed-settings record `rl image` writes beside the image (`<image>.settings.json`); without one the manifest says the
-	settings are not known to have completed, whatever the recipe asked for."""
+	settings are not known to have completed, whatever the recipe asked for. `golden_disk_sha256` is the SHA-256 of the golden disk the
+	image was built from: the v86 image is byte for byte reproducible against the same golden disk, so it is an input."""
 	if built is None:
 		epoch = int(os.environ["SOURCE_DATE_EPOCH"]) if "SOURCE_DATE_EPOCH" in os.environ else time.time()
 		built = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
@@ -98,6 +100,8 @@ def build_manifest(
 		"inputs": hashes or {},
 		"extra": extra or {},
 	}
+	if golden_disk_sha256:
+		pinned["golden_disk_sha256"] = golden_disk_sha256
 	if "afterglow" in recipe.data["inputs"]:
 		afterglow = recipe.section("inputs", "afterglow")
 		pinned["afterglow"] = {"repo": afterglow["repo"], "commit": afterglow["commit"], "msstyles_sha256": afterglow["msstyles_sha256"]}
@@ -149,6 +153,10 @@ def job_summary(manifest: dict) -> str:
 		f"- **Part size:** {pin['chunk_size']} bytes",
 		f"- **v86:** {pin['v86'] or 'not recorded'}",
 	]
+	if "golden_disk_sha256" in pin:
+		out.append(
+			f"- **Golden disk:** SHA-256 `{pin['golden_disk_sha256']}` (the disk image is reproducible against the same golden disk)"
+		)
 	if "afterglow" in pin:
 		out.append(f"- **Afterglow:** `{pin['afterglow']['repo']}` at `{pin['afterglow']['commit']}`")
 	for name, build in pin.get("builds", {}).items():

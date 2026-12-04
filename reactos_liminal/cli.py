@@ -13,7 +13,7 @@ from . import sounds as sounds_module
 from .afterglow import fetch_afterglow, prepare_afterglow
 from .audit import audit_for_recipe, audit_image
 from .compare import add_compare_parser
-from .fetch import FetchError, fetch_iso
+from .fetch import FetchError, fetch_iso, sha256_file
 from .hashing import SumsError, check_sums, sums_text
 from .image import ImageError, build_image, plan_image, trim_image
 from .install import InstallError, golden_path, plan_install, run_install
@@ -363,6 +363,7 @@ def _cmd_manifest(args: argparse.Namespace) -> int:
 		peak_disk_mb=args.peak_disk_mb or 0,
 		built=args.built,
 		settings_result=json.loads(Path(args.settings_result).read_text()) if args.settings_result else None,
+		golden_disk_sha256=sha256_file(Path(args.golden_disk)) if args.golden_disk else None,
 	)
 	write_manifest(document, out)
 	print(out)
@@ -617,6 +618,7 @@ def build_parser() -> argparse.ArgumentParser:
 	sub.add_argument(
 		"--settings-result", metavar="FILE", help="the IMAGE.settings.json `rl image` wrote; without it the manifest claims no settings"
 	)
+	sub.add_argument("--golden-disk", metavar="FILE", help="the golden disk the image was built from; its SHA-256 is recorded as an input")
 	sub.set_defaults(func=_cmd_manifest)
 
 	sub = commands.add_parser("summary", help="print a build manifest as a Markdown job summary")
