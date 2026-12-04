@@ -1,0 +1,22 @@
+{
+	"note": "Files whose Setup and live first-page bitmaps the `afterglow.setup-art` patcher replaces, each guarded by the SHA-256 of the stock 0.4.16 i386 file. Which bitmaps of a module are replaced, their ids and sizes come from the `bitmaps` list of Afterglow's map.json (RL-53.2). `stock_bits` names a bitmap whose stock depth differs from the depth the map records for the art (the 8-bit Setup watermark, drawn at 24 bits and written in a new section, RL-93.3), by resource name. `program` is the one file that only the disc holds: graphical Setup's `i386/reactos.exe`, which carries the same two wizard bitmaps as `syssetup.dll` under the same ids (checked against the stock files), so `rl iso` copies them from the image's patched `syssetup.dll` instead of rendering anything (RL-93.2). See docs/boot-and-logon.md.",
+	"files": [
+		{
+			"path": "ReactOS/system32/syssetup.dll",
+			"stock_sha256": "11de6626639ec8607787520f28652a954bfb5af5ba8518d5927ac89a3b002d0e"
+		},
+		{
+			"path": "ReactOS/system32/userinit.exe",
+			"stock_sha256": "30917227f7ec9a71ed22eb499e097628362722fedf8465ead94882043902fc0f"
+		}
+	],
+	"stock_bits": {
+		"IDB_WATERMARK": 8
+	},
+	"program": {
+		"path": "i386/reactos.exe",
+		"stock_sha256": "afb71d962a0079d91125486ae3c045c8e546e0e539a77a7bd0bec868f31a7ef6",
+		"from": "ReactOS/system32/syssetup.dll",
+		"bitmaps": [100, 101]
+	}
+}

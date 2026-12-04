@@ -453,7 +453,7 @@ Every resource Afterglow's `map.json` names, and what the icon patchers did with
 
 ## Bitmaps
 
-The dialog, wizard and panel bitmaps of the map, written by `afterglow.dialog-bitmaps` (the toolbar strips of `browseui.dll` are above). 140 rows: 131 patched, 9 skipped.
+The dialog, wizard and panel bitmaps of the map, written by `afterglow.dialog-bitmaps` and `afterglow.setup-art` (the toolbar strips of `browseui.dll` are above). 146 rows: 137 patched, 9 skipped.
 
 | Bitmap | Module | Resource | Size | Status | Files | Compact | Note |
 |---|---|---|---|---|---|---|---|
@@ -597,3 +597,9 @@ The dialog, wizard and panel bitmaps of the map, written by `afterglow.dialog-bi
 | `shimgvw-saveas` | `shimgvw.dll` | bitmap 63 | 16 x 16 at 24 bits | patched | `ReactOS/system32/shimgvw.dll` | kept |  |
 | `shimgvw-modify` | `shimgvw.dll` | bitmap 64 | 16 x 16 at 24 bits | patched | `ReactOS/system32/shimgvw.dll` | kept |  |
 | `shimgvw-help` | `shimgvw.dll` | bitmap 65 | 16 x 16 at 24 bits | patched | `ReactOS/system32/shimgvw.dll` | kept |  |
+| `setup-watermark` | `syssetup.dll` | bitmap 100 | 164 x 400 at 24 bits | patched | `ReactOS/system32/syssetup.dll` | kept |  |
+| `setup-header` | `syssetup.dll` | bitmap 101 | 49 x 49 at 24 bits | patched | `ReactOS/system32/syssetup.dll` | kept |  |
+| `setup-status-banner` | `syssetup.dll` | bitmap 106 | 413 x 72 at 24 bits | patched | `ReactOS/system32/syssetup.dll` | kept |  |
+| `setup-status-bar` | `syssetup.dll` | bitmap 107 | 413 x 5 at 24 bits | patched | `ReactOS/system32/syssetup.dll` | kept |  |
+| `live-logo` | `userinit.exe` | bitmap 100 | 320 x 159 at 24 bits | patched | `ReactOS/system32/userinit.exe` | kept |  |
+| `live-logo-mask` | `userinit.exe` | bitmap 101 | 320 x 159 at 8 bits | patched | `ReactOS/system32/userinit.exe` | kept |  |

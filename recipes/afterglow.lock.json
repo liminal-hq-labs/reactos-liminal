@@ -10,8 +10,8 @@
 		},
 		"afterglow": {
 			"repo": "liminal-hq/afterglow-themes",
-			"commit": "fd023f4f147690b7055004d29fa010cd3dbd08ae",
-			"tar_sha256": "36febf2ad2cf9095a193eae4d24a84a3e285bd30916a2d0fb78af8418312aa50",
+			"commit": "fcf4a2e6e399e9b38b1c1547ec4607113d7bfb14",
+			"tar_sha256": "a812d6c47ed7dd8488680ef6f6fefeb7e218e19a2a2c631c128e45199cfd7713",
 			"msstyles_sha256": "a6b5467cfb91c0d91e2482afe2aeb567ec5ae36dedcc49b2270ffd382f15cc1a",
 			"apply_reg": "desktop/install/afterglow-original.reg",
 			"wallpaper": "dusk-dark-smooth",
@@ -72,7 +72,8 @@
 		"pins_sha256": "ee6be406c4a042719901bc7fd1165eefe9856c2e9d6663e44cc0d82e08f1fd01"
 	},
 	"patcher_files": {
-		"textmode_palette": "bde02cf9bfe673efc8be3175c67182f58fae84753e5f92796d1929acd1b720b6"
+		"textmode_palette": "bde02cf9bfe673efc8be3175c67182f58fae84753e5f92796d1929acd1b720b6",
+		"setup_art": "b4456b03875eb8a423604880e83f1a62f61bdab93dfe0f7a9b40c18027c575ee"
 	},
 	"builds": {
 		"afterfetch": "63d628cb4eecd0c5734a5c504bfd97ca2ec307c412fd2f8f10aae13f2fd5d4a2",

@@ -148,7 +148,8 @@ BITFIELDS_MODULES = {"comctl32.dll", "hhctrl.ocx", "ieframe.dll"}  # stock strip
 
 
 def bitmap_rows(bitmaps: list[dict], written: dict[str, list[str]]) -> list[tuple[dict, str, str]]:
-	"""The dialog and panel bitmaps of the map that `afterglow.dialog-bitmaps` is in charge of, as `(entry, status, note)`. `written` maps a
+	"""The dialog and panel bitmaps of the map that the bitmap patchers (`afterglow.dialog-bitmaps`, `afterglow.setup-art`) are in charge
+	of, as `(entry, status, note)`. `written` maps a
 	lower-case module name to the image paths the patcher wrote for it; the toolbar strips of `browseui.dll` have rows of their own."""
 	rows = []
 	for item in bitmaps:
@@ -206,7 +207,8 @@ def render(
 			"",
 			"## Bitmaps",
 			"",
-			"The dialog, wizard and panel bitmaps of the map, written by `afterglow.dialog-bitmaps` (the toolbar strips of `browseui.dll` "
+			"The dialog, wizard and panel bitmaps of the map, written by `afterglow.dialog-bitmaps` and `afterglow.setup-art` "
+			"(the toolbar strips of `browseui.dll` "
 			f"are above). {len(bitmaps)} rows: {patched} patched, {len(bitmaps) - patched} skipped.",
 			"",
 			"| Bitmap | Module | Resource | Size | Status | Files | Compact | Note |",

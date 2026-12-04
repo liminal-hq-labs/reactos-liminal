@@ -25,7 +25,7 @@ def test_base_recipe_loads_with_pinned_inputs(base_recipe_path):
 	iso = recipe.section("inputs", "reactos_iso")
 	assert iso["name"] == "ReactOS-0.4.16-i386.iso"
 	assert len(iso["sha256"]) == 64 and len(iso["zip_sha256"]) == 64
-	assert recipe.section("inputs", "afterglow")["commit"] == "fd023f4f147690b7055004d29fa010cd3dbd08ae"
+	assert recipe.section("inputs", "afterglow")["commit"] == "fcf4a2e6e399e9b38b1c1547ec4607113d7bfb14"
 	assert recipe.section("patchers", "list") == [
 		"afterglow.pointers",
 		"afterglow.start",
@@ -37,6 +37,7 @@ def test_base_recipe_loads_with_pinned_inputs(base_recipe_path):
 		"afterglow.map-icons",
 		"afterglow.toolbar-bitmaps",
 		"afterglow.dialog-bitmaps",
+		"afterglow.setup-art",
 		"afterglow.colours",
 		"afterglow.textmode",
 		"afterglow.boot",
@@ -101,7 +102,7 @@ def test_unknown_trim_profile_and_patcher_are_refused(base_recipe_path, tmp_path
 	with pytest.raises(RecipeError, match="trim.profile"):
 		load(write(tmp_path, "trim.toml", text))
 	text = base_recipe_path.read_text().replace(
-		'list = [\n\t"afterglow.pointers",\n\t"afterglow.start",\n\t"afterglow.logon",\n\t"afterglow.icons",\n\t"afterglow.cpl-icons",\n\t"afterglow.program-icons",\n\t"afterglow.dialog-icons",\n\t"afterglow.map-icons",\n\t"afterglow.toolbar-bitmaps",\n\t"afterglow.dialog-bitmaps",\n\t"afterglow.colours",\n\t"afterglow.textmode",\n\t"afterglow.boot",\n]',
+		'list = [\n\t"afterglow.pointers",\n\t"afterglow.start",\n\t"afterglow.logon",\n\t"afterglow.icons",\n\t"afterglow.cpl-icons",\n\t"afterglow.program-icons",\n\t"afterglow.dialog-icons",\n\t"afterglow.map-icons",\n\t"afterglow.toolbar-bitmaps",\n\t"afterglow.dialog-bitmaps",\n\t"afterglow.setup-art",\n\t"afterglow.colours",\n\t"afterglow.textmode",\n\t"afterglow.boot",\n]',
 		'list = ["made.up"]',
 	)
 	with pytest.raises(RecipeError, match="patchers.list"):

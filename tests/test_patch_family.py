@@ -311,7 +311,7 @@ def test_the_cell_and_family_tables_are_consistent():
 	assert {strip["cell"] for strip in spec["strips"]} == {16, 24}
 	assert all(0 <= cell["index"] < 47 for cell in spec.get("cells", []))
 	pins = json.loads(patch_family.PINS_FILE.read_text())["families"]
-	assert set(pins) == {"cpl-icons", "program-icons", "dialog-icons", "map-icons", "toolbar-bitmaps", "dialog-bitmaps"}
+	assert set(pins) == {"cpl-icons", "program-icons", "dialog-icons", "map-icons", "toolbar-bitmaps", "dialog-bitmaps", "setup-art"}
 
 
 def test_no_patched_file_is_one_the_base_trim_removes():

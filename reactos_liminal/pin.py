@@ -37,6 +37,8 @@ from .patch_bitmaps import PINS_FILE as FAMILY_PINS_FILE
 from .patch_dialog_bitmaps import load_spec as load_dialog_spec
 from .patch_family import load_families, module_name
 from .patch_icons import PINS_FILE as SHELL32_PINS_FILE
+from .patch_setup_art import load_spec as load_setup_art_spec
+from .patch_setup_art import settle_program
 from .patchers import run_patchers
 from .paths import REPO, ensure
 from .recipe import Recipe, is_remote_build, load
@@ -59,6 +61,7 @@ ICON_PATCHERS = (
 	"afterglow.map-icons",
 	"afterglow.toolbar-bitmaps",
 	"afterglow.dialog-bitmaps",
+	"afterglow.setup-art",
 	"afterglow.colours",
 )
 SECTION = "[inputs.afterglow]"
@@ -171,11 +174,12 @@ def compact_profile():
 
 def bitmap_coverage(bitmaps: list[dict], recorder) -> tuple[list, dict[str, list[str]]]:
 	"""The bitmap rows of the coverage report and the image paths `afterglow.dialog-bitmaps` wrote for each module."""
-	written_paths = {path for results in recorder.results.get("dialog-bitmaps", {}).values() for path in results}
 	written: dict[str, list[str]] = {}
-	for file_spec in load_dialog_spec()["files"]:
-		if file_spec["path"] in written_paths:
-			written.setdefault(module_name(file_spec).lower(), []).append(file_spec["path"])
+	for family, spec in (("dialog-bitmaps", load_dialog_spec()), ("setup-art", load_setup_art_spec())):
+		written_paths = {path for results in recorder.results.get(family, {}).values() for path in results}
+		for file_spec in spec["files"]:
+			if file_spec["path"] in written_paths:
+				written.setdefault(module_name(file_spec).lower(), []).append(file_spec["path"])
 	return bitmap_rows(bitmaps, written), written
 
 
@@ -215,9 +219,11 @@ def pin_afterglow(
 		render_set(trial, tree, Path(scratch_name), discover_scenes(tree), scene_sums)
 	wallpaper_pins = {"commit": commit, "scenes": dict(sorted(scene_sums.items()))}
 
+	official = work / "dl" / trial.section("inputs", "reactos_iso")["name"]
 	with recording() as recorder, tempfile.TemporaryDirectory(dir=ensure(work, "scratch")) as scratch_name:
 		try:
-			run_patchers(list(ICON_PATCHERS), FatImage(golden), tree, work / "afterglow-files", Path(scratch_name))
+			made = run_patchers(list(ICON_PATCHERS), FatImage(golden), tree, work / "afterglow-files", Path(scratch_name))
+			settle_program(official, made)
 		except PatchError as error:
 			raise PinError(
 				f"a patcher refuses the art at {commit}: {error}. A patcher that pins its own result in code (logon, Start, colours, boot) "
@@ -270,7 +276,8 @@ def pin_afterglow(
 	verified = load(recipe_path)
 	with tempfile.TemporaryDirectory(dir=ensure(work, "scratch")) as scratch_name:
 		try:
-			run_patchers(verified.section("patchers", "list"), FatImage(golden), tree, work / "afterglow-files", Path(scratch_name))
+			made = run_patchers(verified.section("patchers", "list"), FatImage(golden), tree, work / "afterglow-files", Path(scratch_name))
+			settle_program(official, made)
 		except PatchError as error:
 			raise PinError(
 				f"the pin and the icon results are updated, but a patcher still refuses: {error}. A patcher that pins its own result in "
