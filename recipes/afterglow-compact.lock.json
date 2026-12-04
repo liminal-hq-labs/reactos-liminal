@@ -49,7 +49,7 @@
 	},
 	"patcher_files": {
 		"textmode_palette": "bde02cf9bfe673efc8be3175c67182f58fae84753e5f92796d1929acd1b720b6",
-		"setup_art": "27e360f8634577de231bd6e6d267682d196fa2582ce6584a6d0f1f08159ff7bc"
+		"setup_art": "b4456b03875eb8a423604880e83f1a62f61bdab93dfe0f7a9b40c18027c575ee"
 	},
 	"builds": {
 		"afterfetch": "63d628cb4eecd0c5734a5c504bfd97ca2ec307c412fd2f8f10aae13f2fd5d4a2",
