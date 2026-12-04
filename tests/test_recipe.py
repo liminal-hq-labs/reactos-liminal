@@ -25,7 +25,7 @@ def test_base_recipe_loads_with_pinned_inputs(base_recipe_path):
 	iso = recipe.section("inputs", "reactos_iso")
 	assert iso["name"] == "ReactOS-0.4.16-i386.iso"
 	assert len(iso["sha256"]) == 64 and len(iso["zip_sha256"]) == 64
-	assert recipe.section("inputs", "afterglow")["commit"] == "6aabb00e885fce2b3fc60fdba23cb0d3e1b8df71"
+	assert recipe.section("inputs", "afterglow")["commit"] == "fcf4a2e6e399e9b38b1c1547ec4607113d7bfb14"
 	assert recipe.section("patchers", "list") == [
 		"afterglow.pointers",
 		"afterglow.start",

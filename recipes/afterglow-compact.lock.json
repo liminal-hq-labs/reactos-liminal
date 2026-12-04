@@ -10,13 +10,12 @@
 		},
 		"afterglow": {
 			"repo": "liminal-hq/afterglow-themes",
-			"commit": "6aabb00e885fce2b3fc60fdba23cb0d3e1b8df71",
-			"tar_sha256": "e48df9dd084c80ecb34763daeafacd02ac7ed05fd7c1f96e7e08d6a92a5877c5",
+			"commit": "fcf4a2e6e399e9b38b1c1547ec4607113d7bfb14",
+			"tar_sha256": "a812d6c47ed7dd8488680ef6f6fefeb7e218e19a2a2c631c128e45199cfd7713",
 			"msstyles_sha256": "a6b5467cfb91c0d91e2482afe2aeb567ec5ae36dedcc49b2270ffd382f15cc1a",
 			"apply_reg": "desktop/install/afterglow-original.reg",
 			"wallpaper": "dusk-dark-smooth",
-			"wallpaper_sha256": "71cdfd787f10cc1e1dbf361920857073914769899ba6b6c1a569909a063c825d",
-			"pre_merge": "afterglow-themes#65 art/setup-art; re-pin to the merge commit before release"
+			"wallpaper_sha256": "71cdfd787f10cc1e1dbf361920857073914769899ba6b6c1a569909a063c825d"
 		}
 	},
 	"iso": {

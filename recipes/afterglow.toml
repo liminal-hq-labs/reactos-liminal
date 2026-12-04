@@ -21,15 +21,13 @@ sha256 = "6f15ca6e1edf5527b8489958d16c54f0da0e7948c305d7c89e74687c6cbf6855"
 # (classic scroll bars). Afterglow's icon map decides which icons the icon patchers replace, so a new icon set is a new commit here and
 # `./rl pin recipes/afterglow.toml --afterglow REF`, which measures every hash that follows from the pin; see docs/afterglow-pin.md.
 #
-# The commit is that of afterglow-themes pull request 65 (the Setup art: the wizard watermark and header mark and the live first-page logo,
-# RL-93), which is not merged yet, so it carries the `pre_merge` note; it moves to the merge commit before any release (RL-93.5).
-# The commits before it are on Afterglow `main` (the icon set v2 with the hand-tuned 16 px frames, the keyline tier, and the dialog art pass: icons for the Control Panel, tray and Administrative Tools, and the About, Shut Down and Log Off bitmaps). A pin on an unmerged
+# The commit is the merge of afterglow-themes pull request 65 (the Setup art: the wizard watermark and header mark and the live first-page logo,
+# RL-93). It is on Afterglow `main` (the icon set v2 with the hand-tuned 16 px frames, the keyline tier, and the dialog art pass: icons for the Control Panel, tray and Administrative Tools, and the About, Shut Down and Log Off bitmaps). A pin on an unmerged
 # branch carries a `pre_merge` note (docs/afterglow-pin.md); a published image pins a commit on `main` or a tag (RL-24).
 [inputs.afterglow]
 repo = "liminal-hq/afterglow-themes"
-commit = "6aabb00e885fce2b3fc60fdba23cb0d3e1b8df71"
-pre_merge = "afterglow-themes#65 art/setup-art; re-pin to the merge commit before release"
-tar_sha256 = "e48df9dd084c80ecb34763daeafacd02ac7ed05fd7c1f96e7e08d6a92a5877c5"
+commit = "fcf4a2e6e399e9b38b1c1547ec4607113d7bfb14"
+tar_sha256 = "a812d6c47ed7dd8488680ef6f6fefeb7e218e19a2a2c631c128e45199cfd7713"
 msstyles_sha256 = "a6b5467cfb91c0d91e2482afe2aeb567ec5ae36dedcc49b2270ffd382f15cc1a"
 apply_reg = "desktop/install/afterglow-original.reg"
 # The desktop wallpaper: the Dusk scheme (the one apply_reg selects) is dark, so its signature scene, the smooth dusk wallpaper, rendered
