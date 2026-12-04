@@ -27,6 +27,10 @@ on:
         description: Build and assemble everything and report what would be published, but create no tag and no release.
         type: boolean
         default: true
+      leave_draft:
+        description: With dry_run off, build the release as a draft with every file on it, but leave it a draft for review instead of publishing it.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -309,22 +313,59 @@ jobs:
           name: release-assets
           path: ${{ runner.temp }}/release
 
+      # The release is made as a draft, every file goes on it, it is checked, and only then is it published. A run that dies
+      # half way leaves a draft nobody can see and no published tag name spent, and a re-run reuses that draft.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
           PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+          LEAVE_DRAFT: ${{ inputs.leave_draft }}
         run: |
           # A candidate is a pre-release and never the latest release; a final release is the latest.
-          kind=(--latest)
           title="Afterglow for ReactOS ${TAG} — unofficial"
+          create_kind=()
+          publish_kind=(--latest)
           if [ "$PRERELEASE" = "true" ]; then
-            kind=(--prerelease --latest=false)
             title="Afterglow for ReactOS ${TAG} release candidate — unofficial"
+            create_kind=(--prerelease)
+            publish_kind=(--prerelease --latest=false)
           fi
-          gh release create "$TAG" "$RUNNER_TEMP"/release/assets/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "$title" \
-            --notes-file "$RUNNER_TEMP/release/notes/release-notes.md" \
-            "${kind[@]}"
+          assets=("$RUNNER_TEMP"/release/assets/*)
+
+          # `gh release list` includes drafts; `gh release view <tag>` does not find one.
+          state="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,isDraft \
+            --jq ".[] | select(.tagName == \"$TAG\") | if .isDraft then \"draft\" else \"published\" end")"
+          case "$state" in
+            published)
+              echo "::error title=Already published::The release for $TAG is already published. A published release is never changed; cut the next candidate."
+              exit 1 ;;
+            draft)
+              echo "Reusing the draft release for $TAG." ;;
+            *)
+              gh release create "$TAG" \
+                --repo "$GITHUB_REPOSITORY" \
+                --target "$GITHUB_SHA" \
+                --title "$title" \
+                --notes-file "$RUNNER_TEMP/release/notes/release-notes.md" \
+                --draft "${create_kind[@]}" ;;
+          esac
+
+          gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+
+          # Every file must be on the draft before it goes public.
+          expected="${#assets[@]}"
+          attached="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length' 2>/dev/null || true)"
+          if [ -z "$attached" ]; then
+            attached="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .assets | length")"
+          fi
+          if [ "$attached" != "$expected" ]; then
+            echo "::error title=Files missing::$attached of $expected files are on the draft for $TAG; it stays a draft."
+            exit 1
+          fi
+
+          if [ "$LEAVE_DRAFT" = "true" ]; then
+            echo "The draft for $TAG has all $expected files and is left a draft for review." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${publish_kind[@]}"
