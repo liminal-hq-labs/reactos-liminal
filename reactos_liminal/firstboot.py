@@ -21,7 +21,7 @@ from .isobuild import IsoBuildError
 from .lnk import make_lnk
 from .patch_base import PatchError
 from .payload import Manifest
-from .recipe import Recipe
+from .recipe import Recipe, shortcut_place
 
 TEMPLATE = settings.REPO / "guest" / "cmd" / "agsetup.cmd.in"
 PREFIX = "agsetup"
@@ -35,8 +35,9 @@ DONE_PATH = GUEST_DIR + "\\agsetup.done"
 RUN_ONCE_COMMAND = "cmd /c %SystemRoot%\\Afterglow\\" + SCRIPT_NAME
 # Setup's `.inf` reader takes `%` as the start of a string key, so a literal one is written twice.
 RUN_ONCE_INF_COMMAND = RUN_ONCE_COMMAND.replace("%", "%%")
-# The folder `image.py` puts the recipe's shortcuts in (the Administrator profile); a test keeps the two equal.
-DESKTOP_ENTRY_DIR = "Documents and Settings/Administrator/Desktop"
+# The folders `image.py` puts the recipe's shortcuts in (the Administrator profile); a test keeps the two equal.
+PROFILE_ENTRY_DIR = "Documents and Settings/Administrator"
+DESKTOP_ENTRY_DIR = f"{PROFILE_ENTRY_DIR}/Desktop"
 ROOT_NOTICES = ("NOTICE.txt", "CHANGES.txt")
 LOCALES = ("0409", "1009")  # the locales `regional-canada` is meant for: US and Canadian English
 LOCALE_FILES = ("regional-canada",)
@@ -327,6 +328,11 @@ def build_agsetup(
 			blocks.append(f"echo {PREFIX}: stock shortcut {name} removed if present >> %LOG%")
 	for number, shortcut in enumerate(shortcuts, 1):
 		_safe(shortcut["name"], "shortcut name")
+		folder = shortcut.get("folder", "") if shortcut.get("place", "desktop") == "programs" else ""
+		if folder:
+			_safe(folder, "shortcut folder")
+		place = shortcut_place(shortcut)
+		profile_folder = "%USERPROFILE%\\" + place.replace("/", "\\")
 		try:
 			link = make_lnk(
 				shortcut["target"],
@@ -339,7 +345,7 @@ def build_agsetup(
 			)
 		except UnicodeEncodeError as error:
 			raise FirstBootError(f"shortcut {shortcut['name']!r} is not plain ASCII: {error}") from error
-		held = _manifest_hash(manifest, f"{DESKTOP_ENTRY_DIR}/{shortcut['name']}.lnk")
+		held = _manifest_hash(manifest, f"{PROFILE_ENTRY_DIR}/{place}/{shortcut['name']}.lnk")
 		if held is not None and held != hashlib.sha256(link).hexdigest():
 			raise FirstBootError(f"shortcut {shortcut['name']!r} differs from the one in the payload manifest")
 		lnk_name = f"LNK{number:02d}.LNK"
@@ -349,7 +355,10 @@ def build_agsetup(
 		conditions = [("USERPROFILE", "there is no user profile")]
 		if TIED_TO_ROOT.search(" ".join(str(shortcut[key]) for key in ("target", "arguments", "working_dir", "icon"))):
 			conditions.append(root[0])
-		run = [f'copy /y "%AG%\\lnk\\{lnk_name}" "%USERPROFILE%\\Desktop\\{shortcut["name"]}.lnk" > nul', *status_lines(action, nonce)]
+		run = []
+		if place != "Desktop":  # the Desktop folder is made above; a menu folder may not exist yet
+			run.append(f'if not exist "{profile_folder}" mkdir "{profile_folder}"')
+		run += [f'copy /y "%AG%\\lnk\\{lnk_name}" "{profile_folder}\\{shortcut["name"]}.lnk" > nul', *status_lines(action, nonce)]
 		blocks += guarded(action, nonce, conditions, run)
 
 	for notice in ROOT_NOTICES:

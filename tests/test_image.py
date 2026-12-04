@@ -107,7 +107,19 @@ def test_the_image_is_trimmed_and_dressed_and_the_golden_disk_is_untouched(golde
 			"icon": "",
 			"icon_index": 0,
 			"show": 1,
-		}
+		},
+		{
+			"name": "Menu entry",
+			"target": "C:\\Quill\\Q.EXE",
+			"arguments": "",
+			"working_dir": "",
+			"description": "",
+			"icon": "",
+			"icon_index": 0,
+			"show": 1,
+			"place": "programs",
+			"folder": "Afterglow",
+		},
 	]
 	before = hashlib.sha256(golden_disk.read_bytes()).hexdigest()
 	out = build_image(recipe, work, with_settings=False)
@@ -115,6 +127,8 @@ def test_the_image_is_trimmed_and_dressed_and_the_golden_disk_is_untouched(golde
 	assert not disk.exists("ReactOS/system32/sol.exe") and disk.exists("ReactOS/keep.txt")
 	assert disk.read("Quill/PAYLOAD.TXT") == b"payload"
 	assert disk.exists("Documents and Settings/Administrator/Desktop/Quill.lnk")
+	assert disk.exists("Documents and Settings/Administrator/Start Menu/Programs/Afterglow/Menu entry.lnk")
+	assert not disk.exists("Documents and Settings/Administrator/Desktop/Menu entry.lnk")
 	assert not disk.exists("Documents and Settings/Administrator/Desktop/Applications Manager.lnk")
 	assert disk.exists("Documents and Settings/Administrator/Desktop/Command Prompt.lnk")
 	assert hashlib.sha256(golden_disk.read_bytes()).hexdigest() == before

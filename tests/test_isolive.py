@@ -238,6 +238,17 @@ def test_shortcuts_are_written_for_what_is_on_the_disc_and_the_stock_ones_stay(t
 	assert [item.split(" (")[0] for item in report.shortcuts_skipped] == ["Sound test", "Elsewhere"]
 
 
+def test_a_programs_shortcut_is_written_to_the_start_menu_folder_and_not_the_desktop(tree):
+	files = tree / "reactos/system32"
+	files.mkdir(parents=True, exist_ok=True)
+	menu = {**SHORTCUT, "name": "Shell in menu", "place": "programs", "folder": "Afterglow"}
+	report = run(tree, make_recipe([menu]))
+	link = tree / "Profiles/All Users/Start Menu/Programs/Afterglow/Shell in menu.lnk"
+	assert read_lnk(link.read_bytes()).target == "C:\\ReactOS\\explorer.exe"
+	assert not (tree / "Profiles/All Users/Desktop/Shell in menu.lnk").exists()
+	assert report.shortcuts == ["Profiles/All Users/Start Menu/Programs/Afterglow/Shell in menu.lnk"]
+
+
 # --- the answers stay off the disc ---
 
 

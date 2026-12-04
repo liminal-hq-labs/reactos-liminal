@@ -176,7 +176,8 @@ if not defined USERPROFILE echo agsetup: skip shortcut:LNK01.LNK there is no use
 if not defined ROOTOK set GO=
 if not defined ROOTOK echo agsetup: skip shortcut:LNK01.LNK the system folder is not C:\ReactOS >> %LOG%
 if defined GO (
-	copy /y "%AG%\lnk\LNK01.LNK" "%USERPROFILE%\Desktop\Sound test.lnk" > nul
+	if not exist "%USERPROFILE%\Start Menu\Programs\Afterglow" mkdir "%USERPROFILE%\Start Menu\Programs\Afterglow"
+	copy /y "%AG%\lnk\LNK01.LNK" "%USERPROFILE%\Start Menu\Programs\Afterglow\Sound test.lnk" > nul
 	if errorlevel 1 (
 		set FAILED=1
 		echo agsetup: status shortcut:LNK01.LNK 0123456789abcdef 1 >> %LOG%
