@@ -33,7 +33,7 @@ The base recipe sets `[sounds] scheme = true` and `samples = true`, so the full,
 | `Dusk melody.wav` | 5.00 s | 8,000 Hz | 156.3 KB | A five-second tune in D major, to play in Media Player |
 | `Left and right.wav` | 1.60 s | 8,000 Hz | 50.0 KB | A stereo check: a tone on the left, then a different one on the right, twice |
 
-The first sixteen go in `C:\ReactOS\Media` beside ReactOS's own `ReactOS_*.wav` files, which stay. The last two go in `C:\Sounds`, so Media Player's File, Open has something to play. The desktop has a "Sound test" shortcut that opens Media Player on `Dusk melody.wav`. Together the files are 590 KB (about 350 KB after the zstd compression of the v86 parts), mostly the tune and the stereo check. All are 16-bit stereo.
+The first sixteen go in `C:\ReactOS\Media` beside ReactOS's own `ReactOS_*.wav` files, which stay. The last two go in `C:\Sounds`, so Media Player's File, Open has something to play. The Start menu has a "Sound test" shortcut (Programs, Afterglow) that opens Media Player on `Dusk melody.wav`; none is left on the desktop. Together the files are 590 KB (about 350 KB after the zstd compression of the v86 parts), mostly the tune and the stereo check. All are 16-bit stereo.
 
 ## The scheme
 

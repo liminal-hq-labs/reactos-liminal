@@ -168,8 +168,9 @@ def test_the_page_file_is_set_as_the_settings_run_sets_it(recipe):
 
 def test_shortcuts_go_into_the_cabinet_as_links_and_are_copied_to_the_profile_desktop(recipe):
 	assert recipe.data["shortcuts"]
-	files = build(recipe)
 	shortcut = recipe.data["shortcuts"][0]
+	shortcut["place"], shortcut["folder"] = "desktop", ""
+	files = build(recipe)
 	link = next(entry for entry in files.payload if entry.name == "LNK01.LNK")
 	assert link.directory == "Afterglow\\lnk"
 	assert read_lnk(link.data).target == shortcut["target"]
@@ -189,10 +190,41 @@ def test_shortcuts_go_into_the_cabinet_as_links_and_are_copied_to_the_profile_de
 
 def test_the_desktop_folder_matches_the_one_the_image_writes():
 	assert firstboot.DESKTOP_ENTRY_DIR == image.DESKTOP
+	assert firstboot.PROFILE_ENTRY_DIR == image.PROFILE
+
+
+def test_a_programs_shortcut_is_copied_to_its_start_menu_folder_and_not_the_desktop(recipe):
+	sound = next(shortcut for shortcut in recipe.data["shortcuts"] if shortcut["name"] == "Sound test")
+	assert sound["place"] == "programs"
+	script = build(recipe).script
+	folder = "%USERPROFILE%\\Start Menu\\Programs\\Afterglow"
+	assert f'if not exist "{folder}" mkdir "{folder}"' in script
+	assert f'copy /y "%AG%\\lnk\\LNK01.LNK" "{folder}\\Sound test.lnk" > nul' in script
+	assert "Desktop\\Sound test.lnk" not in script
+
+
+def test_a_programs_shortcut_is_checked_against_the_manifest_at_its_menu_path(recipe):
+	sound = next(shortcut for shortcut in recipe.data["shortcuts"] if shortcut["name"] == "Sound test")
+	path = f"{firstboot.PROFILE_ENTRY_DIR}/Start Menu/Programs/Afterglow/Sound test.lnk"
+	wrong = Manifest(1, {}, "", (FileEntry(path, "0" * 64, 1, "shortcut", {}),), (), {})
+	with pytest.raises(firstboot.FirstBootError, match="differs"):
+		firstboot.build_agsetup(recipe, wrong, NONCE)
+	sound["folder"] = "Bad & folder"
+	with pytest.raises(firstboot.FirstBootError, match="folder"):
+		build(recipe)
+
+
+def test_a_desktop_shortcut_is_still_copied_to_the_desktop(recipe):
+	sound = next(shortcut for shortcut in recipe.data["shortcuts"] if shortcut["name"] == "Sound test")
+	sound["place"], sound["folder"] = "desktop", ""
+	script = build(recipe).script
+	assert 'copy /y "%AG%\\lnk\\LNK01.LNK" "%USERPROFILE%\\Desktop\\Sound test.lnk" > nul' in script
+	assert "Start Menu" not in script
 
 
 def test_a_shortcut_that_differs_from_the_manifest_or_has_a_hostile_name_is_refused(recipe):
 	shortcut = recipe.data["shortcuts"][0]
+	shortcut["place"], shortcut["folder"] = "desktop", ""
 	path = f"{firstboot.DESKTOP_ENTRY_DIR}/{shortcut['name']}.lnk"
 	wrong = Manifest(1, {}, "", (FileEntry(path, "0" * 64, 1, "shortcut", {}),), (), {})
 	with pytest.raises(firstboot.FirstBootError, match="differs"):

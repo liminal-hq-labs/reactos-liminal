@@ -186,13 +186,15 @@ destination = "ReactOS/system32/AGINK.SCR"
 source = "built:afterglow-savers/AGCOLLCT.SCR"
 destination = "ReactOS/system32/AGCOLLCT.SCR"
 
-# "Sound test" on the desktop opens Media Player on the five-second tune, so a sound check is one double-click.
+# "Sound test" in the Start menu (Programs, Afterglow) opens Media Player on the five-second tune, so a sound check is two clicks.
 [[shortcuts]]
 name = "Sound test"
 target = 'C:\ReactOS\system32\mplay32.exe'
 arguments = '"C:\Sounds\Dusk melody.wav"'
 working_dir = 'C:\Sounds'
 description = "Plays a short tune in Media Player to check the sound"
+place = "programs"
+folder = "Afterglow"
 
 [outputs.disk]
 zero_free = true

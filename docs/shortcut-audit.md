@@ -6,7 +6,7 @@
 
 | Kind | Where it comes from | Fails the audit |
 |---|---|---|
-| shortcut | every `.lnk` under a `Start Menu`, `Desktop` or `Quick Launch` folder: the file its link information names (an icon file that is missing is listed apart) | yes |
+| shortcut | every `.lnk` under a `Start Menu`, `Desktop` or `Quick Launch` folder (so a recipe shortcut with `place = "programs"` is checked in the Programs menu as a desktop one is on the desktop): the file its link information names (an icon file that is missing is listed apart) | yes |
 | shortcut (elsewhere) | any other `.lnk`, such as the ones WineVDM keeps in `Program Files/otvdm` | only with `--strict` |
 | run | `Run`, `RunOnce`, `RunServices` and `RunServicesOnce` in the machine, default-user and each profile's hive | yes |
 | winlogon | the shell, the console shell, the GINA, `Userinit` and the notification DLLs | yes |

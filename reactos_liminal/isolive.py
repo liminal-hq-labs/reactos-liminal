@@ -27,7 +27,7 @@ from .isotree import insert_at_section_end, replace_line, section_bounds
 from .lnk import make_lnk
 from .log import log
 from .payload import FileEntry, Manifest, sha256_bytes
-from .recipe import Recipe
+from .recipe import Recipe, shortcut_place
 from .regtoinf import RegOp, reg_ops, reg_to_addreg
 
 INSTALL_DIR = "ReactOS"
@@ -36,6 +36,7 @@ LIVE_UNATTEND = "reactos/unattend.inf"
 SYSSETUP = "reactos/inf/syssetup.inf"
 WALLPAPER_FOLDER = "reactos/Web/Wallpaper"
 DESKTOP_FOLDER = "Profiles/All Users/Desktop"
+PROFILE_FOLDER = "Profiles/All Users"  # where a shortcut's place (Desktop, or Start Menu/Programs/FOLDER) is taken from
 # The stock files of the ReactOS 0.4.16 install disc that the text edits start from.
 LIVE_STOCK_SUMS = {
 	LIVE_UNATTEND: "48a2e4f9437c107bb06c022e61404b669d6d39431c6781d249b95f68a451d74a",
@@ -293,10 +294,10 @@ def _tree_name(windows_path: str) -> str:
 
 
 def _plan_shortcuts(tree: Path, recipe: Recipe, report: LiveReport, plan: _Plan) -> None:
-	"""The recipe's desktop shortcuts, for the programs and files that are on the disc. The stock desktop links (Install ReactOS among
-	them) stay as they are."""
+	"""The recipe's shortcuts (on the desktop, or in the Start menu's Programs), for the programs and files that are on the disc. The
+	stock desktop links (Install ReactOS among them) stay as they are."""
 	for shortcut in recipe.data.get("shortcuts", []):
-		name = f"{DESKTOP_FOLDER}/{shortcut['name']}.lnk"
+		name = f"{PROFILE_FOLDER}/{shortcut_place(shortcut)}/{shortcut['name']}.lnk"
 		missing = [
 			path
 			for path in [shortcut["target"], *_argument_files(shortcut["arguments"])]

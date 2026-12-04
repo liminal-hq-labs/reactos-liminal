@@ -51,7 +51,7 @@ from .payload import (
 	stock_hash,
 	write_manifest,
 )
-from .recipe import Recipe
+from .recipe import Recipe, shortcut_place
 from .rustbuild import BUILT_PREFIX, build_programs, built_file, used_builds
 from .safepaths import StagedOutput, UnsafePathError, copy_sparse, mark_owned_file, reject_golden_alias, validate_output
 from .sounds import describe as describe_sounds
@@ -62,7 +62,8 @@ from .wallpaper import FOLDER as wallpaper_folder_path
 from .wallpaper import WallpaperError, image_path, render_set, render_wallpaper, scenes, set_destination, stock_list, wanted
 
 PIPELINE = ("copy", "patchers", "trim", "files", "licences", "settings")
-DESKTOP = "Documents and Settings/Administrator/Desktop"
+PROFILE = "Documents and Settings/Administrator"
+DESKTOP = f"{PROFILE}/Desktop"
 
 
 class ImageError(Exception):
@@ -267,7 +268,9 @@ def _write_payload(
 				shortcut["icon_index"],
 			)
 		)
-		disk.copy_in(link, f"{DESKTOP}/{shortcut['name']}.lnk")
+		place = shortcut_place(shortcut)
+		_make_path(disk, f"{PROFILE}/{place}")
+		disk.copy_in(link, f"{PROFILE}/{place}/{shortcut['name']}.lnk")
 
 
 def _payload_writes(recipe: Recipe, afterglow_files: Path | None) -> list[tuple[str, dict, bool]]:
@@ -291,7 +294,7 @@ def _payload_writes(recipe: Recipe, afterglow_files: Path | None) -> list[tuple[
 				(f"ReactOS/Cursors/Afterglow/{path.name}", afterglow_source("pointers", pin), False) for path in sorted(cursors.iterdir())
 			]
 	writes += [
-		(f"{DESKTOP}/{shortcut['name']}.lnk", recipe_source(f"shortcuts[{shortcut['name']}]"), True)
+		(f"{PROFILE}/{shortcut_place(shortcut)}/{shortcut['name']}.lnk", recipe_source(f"shortcuts[{shortcut['name']}]"), True)
 		for shortcut in recipe.data["shortcuts"]
 	]
 	return writes

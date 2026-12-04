@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 import pytest
 
-from reactos_liminal.recipe import DEFAULT_CHUNK_SIZE, RecipeError, load, parse_size
+from reactos_liminal.recipe import DEFAULT_CHUNK_SIZE, RecipeError, load, parse_size, shortcut_place
 
 MINIMAL = """
 [recipe]
@@ -334,3 +334,34 @@ def test_a_bad_iso_key_is_refused(base_recipe_path, tmp_path, key, value):
 	path.write_text(f'[recipe]\nname = "x"\nextends = "{base_recipe_path}"\n[iso]\n{key} = "{value}"\n')
 	with pytest.raises(RecipeError, match=f"iso.{key}"):
 		load(path)
+
+
+def test_a_shortcut_goes_on_the_desktop_unless_it_says_programs(base_recipe_path, tmp_path):
+	recipe = load(base_recipe_path)
+	by_name = {shortcut["name"]: shortcut for shortcut in recipe.data["shortcuts"]}
+	assert by_name["Sound test"]["place"] == "programs" and by_name["Sound test"]["folder"] == "Afterglow"
+	assert shortcut_place(by_name["Sound test"]) == "Start Menu/Programs/Afterglow"
+	text = (
+		MINIMAL.replace("base.toml", str(base_recipe_path))
+		+ '[[shortcuts]]\nname = "Plain"\ntarget = "C:\\\\x.exe"\n'
+		+ '[[shortcuts]]\nname = "Menu"\ntarget = "C:\\\\x.exe"\nplace = "programs"\n'
+	)
+	child = load(write(tmp_path, "child.toml", text))
+	plain, menu = child.data["shortcuts"]
+	assert (plain["place"], plain["folder"]) == ("desktop", "")
+	assert shortcut_place(plain) == "Desktop" and shortcut_place(menu) == "Start Menu/Programs"
+
+
+@pytest.mark.parametrize(
+	"extra, message",
+	[
+		('place = "start"', "place"),
+		('place = "programs"\nfolder = "A/B"', "folder"),
+		('place = "programs"\nfolder = ".."', "folder"),
+		('folder = "Sound"', "only a shortcut with place"),
+	],
+)
+def test_a_bad_shortcut_place_or_folder_is_refused(base_recipe_path, tmp_path, extra, message):
+	text = MINIMAL.replace("base.toml", str(base_recipe_path)) + f'[[shortcuts]]\nname = "X"\ntarget = "C:\\\\x.exe"\n{extra}\n'
+	with pytest.raises(RecipeError, match=message):
+		load(write(tmp_path, "bad.toml", text))

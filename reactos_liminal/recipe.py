@@ -210,6 +210,24 @@ def _guest_path(value: Any, key: str) -> str:
 	return value
 
 
+MENU_FOLDER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()-]*$")
+
+
+def _menu_folder(value: Any, key: str) -> str:
+	"""A Start menu Programs sub-folder: one plain name, the same characters a shortcut name may use."""
+	if not isinstance(value, str) or (value and not MENU_FOLDER.match(value)):
+		raise RecipeError(f"{key}: expected one folder name of letters, digits, spaces and . _ ( ) -")
+	return value
+
+
+def shortcut_place(shortcut: dict) -> str:
+	"""Where a shortcut goes inside a user's profile: `Desktop`, or `Start Menu/Programs` with its `folder` when `place` is `programs`."""
+	if shortcut.get("place", "desktop") == "desktop":
+		return "Desktop"
+	folder = shortcut.get("folder", "")
+	return f"Start Menu/Programs/{folder}" if folder else "Start Menu/Programs"
+
+
 def _page_file(value: Any, key: str) -> str:
 	if not isinstance(value, str) or not re.fullmatch(r"\d+ \d+", value):
 		raise RecipeError(f'{key}: expected "INITIAL MAXIMUM" in megabytes, such as "64 64"')
@@ -372,7 +390,19 @@ SHORTCUT_SPEC = {
 	"icon": (_str, ""),
 	"icon_index": (_int(0, 1000), 0),
 	"show": (_choice_int(1, 3, 7), 1),
+	"place": (_choice("desktop", "programs"), "desktop"),
+	"folder": (_menu_folder, ""),
 }
+
+
+def _shortcut_list(value: Any, key: str) -> list[dict]:
+	"""The `[[shortcuts]]` tables, where a `folder` only means something for `place = "programs"`."""
+	shortcuts = _table_list(SHORTCUT_SPEC)(value, key)
+	for index, shortcut in enumerate(shortcuts):
+		if shortcut["folder"] and shortcut["place"] != "programs":
+			raise RecipeError(f'{key}[{index}].folder: only a shortcut with place = "programs" has a folder')
+	return shortcuts
+
 
 # section -> key -> (checker, default); a default of _REQ means the key is required when the section is present.
 SCHEMA: dict[str, Any] = {
@@ -443,7 +473,7 @@ SCHEMA: dict[str, Any] = {
 		"list": (_patcher_list, []),
 	},
 	"files": (_table_list(FILE_SPEC), []),
-	"shortcuts": (_table_list(SHORTCUT_SPEC), []),
+	"shortcuts": (_shortcut_list, []),
 	"outputs": {
 		"disk": {
 			"zero_free": (_bool, True),
