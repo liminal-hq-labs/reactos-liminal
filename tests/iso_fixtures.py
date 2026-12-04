@@ -3,6 +3,7 @@
 # (c) Copyright 2026 Liminal HQ, Scott Morris
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 import hashlib
+import random
 import shutil
 from pathlib import Path
 
@@ -74,3 +75,32 @@ def have_writer() -> bool:
 	except Exception:
 		return False
 	return shutil.which("xorriso") is not None
+
+
+def add_many_files(tree: Path, count: int = 150, seed: int = 7) -> None:
+	"""Add `count` files of varied sizes in a few folders, some with equal contents and some with spaces in the name, so that a
+	writer has many files to place and ties to break."""
+	rng = random.Random(seed)
+	for number in range(count):
+		folder = rng.choice(["reactos/system32", "reactos/Fonts", "i386", "Profiles/Default User", "media/sounds", "reactos/inf"])
+		name = f"f{rng.randrange(10**6):06d}{' x' if number % 17 == 0 else ''}.{rng.choice(['dll', 'inf', 'wav', 'txt'])}"
+		path = tree / folder / name
+		path.parent.mkdir(parents=True, exist_ok=True)
+		size = rng.choice([0, 1, 100, 2047, 2048, 2049, 5000, 30000])
+		path.write_bytes(bytes([number % 256]) * size if number % 5 == 0 else rng.randbytes(size))
+
+
+def copy_tree_shuffled(source: Path, destination: Path, seed: int) -> Path:
+	"""Copy a tree creating its files and folders in a random order, as another filesystem's read order would differ."""
+	rng = random.Random(seed)
+	entries = sorted(source.rglob("*"))
+	rng.shuffle(entries)
+	destination.mkdir(parents=True)
+	for entry in entries:
+		target = destination / entry.relative_to(source)
+		if entry.is_dir():
+			target.mkdir(parents=True, exist_ok=True)
+		else:
+			target.parent.mkdir(parents=True, exist_ok=True)
+			shutil.copyfile(entry, target)
+	return destination

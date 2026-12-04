@@ -152,7 +152,9 @@ def writer_identity(pin: str | None = None) -> str:
 		return "none"
 
 
-def writer_command(writer: Writer, tree: Path, out: Path, sort_file: Path, volume: str = DEFAULT_VOLUME) -> list[str]:
+def writer_command(
+	writer: Writer, tree: Path, out: Path, sort_file: Path, volume: str = DEFAULT_VOLUME, path_list: Path | None = None
+) -> list[str]:
 	"""The writer's command line, with ReactOS's own flags (`boot/boot_images.cmake`): level 4 names, the boot catalog hidden, a 4-sector
 	no-emulation boot image, no Rock Ridge, no Joliet and no boot info table."""
 	command = [writer.path, "-quiet", "-o", str(out), "-iso-level", "4", "-publisher", PUBLISHER, "-preparer", PUBLISHER]
@@ -164,12 +166,48 @@ def writer_command(writer: Writer, tree: Path, out: Path, sort_file: Path, volum
 	command += ["-no-emul-boot", "-boot-load-size", "4", "-hide", BOOT_CATALOG, "-sort", str(sort_file)]
 	if writer.cdrtools:
 		command.append("-duplicates-once")
-	command += ["-no-cache-inodes", str(tree)]
+	command.append("-no-cache-inodes")
+	# With a path list the writer is given every file (and every empty folder) in a fixed order and builds its folders from them, so the
+	# order it meets folders in, which sets where their records go, is not the filesystem's read order.
+	command += ["-graft-points", "-path-list", str(path_list)] if path_list else [str(tree)]
 	return command
 
 
+def graft_name(text: str) -> str:
+	"""A name or path as the writer's graft-point syntax wants it: `\\` and `=` escaped."""
+	return text.replace("\\", "\\\\").replace("=", "\\=")
+
+
+def path_list_text(tree: Path) -> str:
+	"""`-path-list` lines (`disc path=real path`) for every file and every empty folder, in the order of the sort file's names, so a
+	folder's place on the disc follows the first name inside it and not the filesystem's read order. A folder with files in it is not
+	listed: the writer would read it from the filesystem, in the filesystem's order."""
+	names = sorted(
+		(
+			path.relative_to(tree).as_posix()
+			for path in tree.rglob("*")
+			if not path.is_dir() or path.is_symlink() or not any(path.iterdir())
+		),
+		key=lambda name: name.encode("utf-8"),
+	)
+	return "".join(f"{graft_name(name)}={graft_name(str(tree / name))}\n" for name in names)
+
+
 def sort_file_text(tree: Path) -> str:
-	return "".join(f"{tree}/{name} {weight}\n" for name, weight in SORT_FILES)
+	"""The writer's `-sort` file: a weight for every file, so the disc's layout depends on the names and nothing else.
+
+	The writer places files of equal weight in the order it reads the directory, which follows the filesystem (an ext4 hash seed, a
+	tmpfs creation order), so a tree copied to another disk would give a disc with the same files in other places. The boot files keep
+	their weights, 4 to 2 (higher is placed first); every other file gets 1, 0, -1 and so on in order of its path (the bytes of its UTF-8
+	name, so no locale or filesystem matters), so no two files tie."""
+	pinned = dict(SORT_FILES)
+	others = sorted(
+		(path.relative_to(tree).as_posix() for path in tree.rglob("*") if not path.is_dir() or path.is_symlink()),
+		key=lambda name: name.encode("utf-8"),
+	)
+	lines = [f"{tree}/{name} {weight}\n" for name, weight in SORT_FILES]
+	lines += [f"{tree}/{name} {1 - rank}\n" for rank, name in enumerate(n for n in others if n not in pinned)]
+	return "".join(lines)
 
 
 def extract_tree(iso: Path, tree: Path) -> None:
@@ -458,11 +496,13 @@ def write_iso(tree: Path, out: Path, scratch: Path, writer: Writer, epoch: int, 
 	scratch.mkdir(parents=True, exist_ok=True)
 	sort_file = scratch / "bootfiles.sort"
 	sort_file.write_text(sort_file_text(tree))
+	path_list = scratch / "files.list"
+	path_list.write_text(path_list_text(tree))
 	out.parent.mkdir(parents=True, exist_ok=True)
 	partial = out.with_name(out.name + ".part")
 	partial.unlink(missing_ok=True)
 	done = subprocess.run(
-		writer_command(writer, tree, partial, sort_file, volume),
+		writer_command(writer, tree, partial, sort_file, volume, path_list),
 		env=dict(os.environ, TZ="UTC"),
 		capture_output=True,
 		text=True,
