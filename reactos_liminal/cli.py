@@ -140,6 +140,7 @@ def _cmd_iso(args: argparse.Namespace) -> int:
 			install_cd=args.install_cd,
 			afterglow_files=afterglow_files,
 			stock_menus=menus,
+			scratch_dir=Path(args.scratch) if args.scratch else None,
 		)
 	)
 	return 0
@@ -472,6 +473,11 @@ def build_parser() -> argparse.ArgumentParser:
 	sub.add_argument("--golden", metavar="FILE", help="the golden disk the stock boot menu is read from (default: the recipe's)")
 	sub.add_argument(
 		"--afterglow-tarball", metavar="FILE", help="use a local .tar.gz of the pinned Afterglow commit (checked against the pin)"
+	)
+	sub.add_argument(
+		"--scratch",
+		metavar="DIR",
+		help="assemble the disc's file tree under this absolute folder (default: WORK/scratch), for example on a RAM disk",
 	)
 	_add_work(sub)
 	sub.set_defaults(func=_cmd_iso)

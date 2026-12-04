@@ -6,6 +6,8 @@
 import hashlib
 import json
 import shutil
+import tempfile
+from pathlib import Path
 
 import pytest
 from assembly_fixtures import KERNEL, STOCK_WALLPAPERS, make_image, make_official_tree, synthetic_constants, write_recipe
@@ -288,6 +290,17 @@ def test_two_runs_on_the_same_inputs_give_the_same_bytes(world):
 	build_iso(world["recipe"], world["work"], world["image"], one, install_cd=True)
 	build_iso(world["recipe"], world["work"], world["image"], two, install_cd=True)
 	assert one.read_bytes() == two.read_bytes() and one.read_bytes() != first.read_bytes()
+
+
+def test_a_tree_assembled_on_another_filesystem_gives_the_same_bytes(world):
+	first = build(world, "one.iso")
+	shm = Path("/dev/shm")
+	scratch = Path(tempfile.mkdtemp(dir=shm if shm.is_dir() else world["tmp"]))
+	try:
+		second = build(world, "two.iso", scratch_dir=scratch)
+	finally:
+		shutil.rmtree(scratch, ignore_errors=True)
+	assert first.read_bytes() == second.read_bytes()
 
 
 def test_the_epoch_is_the_only_clock(world, monkeypatch):

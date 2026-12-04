@@ -7,10 +7,12 @@ import shutil
 import stat
 import struct
 import subprocess
+import tempfile
 import time
+from pathlib import Path
 
 import pytest
-from iso_fixtures import LONG_NAME, make_tree
+from iso_fixtures import LONG_NAME, add_many_files, copy_tree_shuffled, make_tree
 
 from reactos_liminal import isobuild
 from reactos_liminal.isobuild import (
@@ -21,7 +23,9 @@ from reactos_liminal.isobuild import (
 	detect_writer,
 	freeldr_lookup,
 	parse_writer_version,
+	path_list_text,
 	read_primary_tree,
+	sort_file_text,
 	write_iso,
 	writer_command,
 )
@@ -166,6 +170,64 @@ def test_two_builds_of_the_same_tree_are_byte_for_byte_the_same(tmp_path):
 	assert first.read_bytes() == second.read_bytes()
 	third = write_iso(first_tree, tmp_path / "three.iso", tmp_path / "scratch-three", writer, epoch=1756425601)
 	assert third.read_bytes() != first.read_bytes()  # the epoch is what the dates come from
+
+
+def test_every_file_has_its_own_weight_in_path_order_below_the_boot_files(tmp_path):
+	tree = make_tree(tmp_path)
+	add_many_files(tree)
+	lines = sort_file_text(tree).splitlines()
+	weights = {}
+	for line in lines:
+		name, weight = line.rsplit(" ", 1)
+		weights[name.removeprefix(f"{tree}/")] = int(weight)
+	files = sorted((path.relative_to(tree).as_posix() for path in tree.rglob("*") if path.is_file()), key=lambda name: name.encode())
+	assert set(weights) - {"boot.catalog"} == set(files)  # every file, and no folder (the catalogue is made by the writer)
+	assert len(set(weights.values())) == len(weights)  # no two files tie
+	assert weights["loader/isoboot.bin"] == 3 and weights["loader/isobtrt.bin"] == 2
+	rest = [name for name in files if name not in ("loader/isoboot.bin", "loader/isobtrt.bin")]
+	assert all(weights[name] < 2 for name in rest)
+	assert [weights[name] for name in rest] == sorted((weights[name] for name in rest), reverse=True)  # path order is weight order
+
+
+def test_the_path_list_names_files_and_empty_folders_in_byte_order_with_graft_points_escaped(tmp_path):
+	tree = tmp_path / "tree"
+	for name in ("b.txt", "a=b.txt", "Z/y.txt", "a/x.txt"):
+		(tree / name).parent.mkdir(parents=True, exist_ok=True)
+		(tree / name).write_bytes(b"x")
+	(tree / "empty").mkdir()
+	lines = path_list_text(tree).splitlines()
+	assert lines == [
+		f"Z/y.txt={tree}/Z/y.txt",
+		f"a/x.txt={tree}/a/x.txt",
+		f"a\\=b.txt={tree}/a\\=b.txt",  # `=` escaped on both sides
+		f"b.txt={tree}/b.txt",
+		f"empty={tree}/empty",  # a folder with files in it is left to its files
+	]
+
+
+@needs_writer
+def test_the_same_tree_made_in_another_order_on_another_filesystem_gives_the_same_disc(tmp_path):
+	original = make_tree(tmp_path / "original")
+	add_many_files(original)
+	writer = detect_writer()
+	copies = [(original, "original")]
+	copies.append((copy_tree_shuffled(original, tmp_path / "shuffled-a" / "tree", seed=1), "shuffled-a"))
+	cache = Path.home() / ".cache" / "reactos-liminal" / "tmp"
+	cache.mkdir(parents=True, exist_ok=True)
+	extra_folders = [tempfile.mkdtemp(dir=cache)]
+	if Path("/dev/shm").is_dir():
+		extra_folders.append(tempfile.mkdtemp(dir="/dev/shm"))
+	try:
+		for number, folder in enumerate(extra_folders):
+			copies.append((copy_tree_shuffled(original, Path(folder) / "tree", seed=number + 2), f"folder-{number}"))
+		discs = [
+			write_iso(tree, tmp_path / f"{name}.iso", tmp_path / f"scratch-{name}", writer, epoch=1756425600).read_bytes()
+			for tree, name in copies
+		]
+	finally:
+		for folder in extra_folders:
+			shutil.rmtree(folder, ignore_errors=True)
+	assert all(disc == discs[0] for disc in discs)
 
 
 @needs_writer

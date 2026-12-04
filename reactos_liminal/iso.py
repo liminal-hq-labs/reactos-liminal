@@ -453,10 +453,12 @@ def build_iso(
 	install_cd: bool = False,
 	afterglow_files: Path | None = None,
 	stock_menus: Mapping[str, bytes] | None = None,
+	scratch_dir: Path | None = None,
 ) -> Path:
 	"""Assemble the disc from the official ISO and `image` (with its payload manifest) and write it to `out`. The published disc has no
 	unattended answers and is checked for that; `install_cd` writes the test install CD instead, which must stay in `work`. The official
-	ISO is only read, and the result is never the official ISO's own path."""
+	ISO is only read, and the result is never the official ISO's own path. The tree is assembled under `scratch_dir` (default
+	`work/scratch`); the release build gives a folder on another filesystem to check the disc does not depend on where its tree was."""
 	pin = recipe.section("inputs", "reactos_iso")
 	official = official_iso or work / "dl" / pin["name"]
 	if not has_hash(official, pin["sha256"]):
@@ -475,7 +477,8 @@ def build_iso(
 	if problems:
 		raise IsoError("CHANGES.txt in the image disagrees with its payload manifest:\n  " + "\n  ".join(problems))
 	writer = pinned_writer(recipe)
-	scratch_root = ensure(work, "scratch")
+	scratch_root = scratch_dir or ensure(work, "scratch")
+	scratch_root.mkdir(parents=True, exist_ok=True)
 	with tempfile.TemporaryDirectory(dir=scratch_root) as scratch_name:
 		scratch = Path(scratch_name)
 		tree = scratch / "tree"

@@ -264,7 +264,7 @@ jobs:
           ./rl parts "$RECIPE" "$RL_WORK/images/afterglow.img" --work "$RL_WORK" --out "$DIST/parts"
           echo "parts=$((SECONDS - started))" >> "$RUNNER_TEMP/timings"
 
-      # The published disc, from the finished image. It is written twice and the two files must be byte for byte the same (SPEC.md); the
+      # The published disc, from the finished image. It is written twice and the two files must be byte for byte the same, then a third time from a tree on /dev/shm (SPEC.md, RL-89); the
       # tools are the ones the build installed, and a writer or cabinet tool other than the recipe's pin is a warning, because only the
       # bytes change. The install CD (`--install-cd`, with the unattended answers) is never made here.
       - name: Build the Afterglow ISO
@@ -281,6 +281,20 @@ jobs:
           ./rl iso "$RECIPE" --work "$RL_WORK"
           ./rl iso "$RECIPE" --work "$RL_WORK" --out "$RL_WORK/dist/again.iso"
           cmp "$RL_WORK/dist/afterglow-remaster.iso" "$RL_WORK/dist/again.iso"
+          # A third time with the disc's file tree assembled on a RAM disk, a different filesystem from the first two: the layout must come
+          # from the names alone (RL-89), not from the order a filesystem lists a folder in. Skipped, and said so, without room for the tree.
+          shm_free_kb="$(df --output=avail -k /dev/shm 2>/dev/null | tail -n 1 | tr -d ' ')"
+          if [ -n "$shm_free_kb" ] && [ "$shm_free_kb" -gt 2000000 ]; then
+            shm_scratch=/dev/shm/rl-iso-scratch
+            mkdir -p "$shm_scratch"
+            ./rl iso "$RECIPE" --work "$RL_WORK" --out "$RL_WORK/dist/shm.iso" --scratch "$shm_scratch"
+            cmp "$RL_WORK/dist/afterglow-remaster.iso" "$RL_WORK/dist/shm.iso"
+            echo "The disc written from a tree on /dev/shm is byte for byte the first one."
+            rm -r -- "$shm_scratch"
+            rm -- "$RL_WORK/dist/shm.iso"
+          else
+            echo "::notice title=Layout check skipped::/dev/shm has ${shm_free_kb:-no} KB free; the disc was not written from a tree on another filesystem"
+          fi
           ./rl iso-check "$RL_WORK/dist/afterglow-remaster.iso"
           mkdir -p "$ISO_DIR"
           mv "$RL_WORK/dist/afterglow-remaster.iso" "$ISO_DIR/afterglow-remaster.iso"
