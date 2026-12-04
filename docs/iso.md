@@ -71,7 +71,7 @@ Two builds of the same tree with the same writer are byte for byte the same, wha
 
 The release build writes the disc twice from one tree and a third time from a tree assembled on `/dev/shm` (`rl iso --scratch DIR`), and each must match the first. `tools/check-iso-stable.sh` writes one tree from a RAM disk and a disk copy with the pinned `genisoimage` 1.1.11 in an `ubuntu:24.04` container and compares the bytes; the default tests do the same with the writer installed.
 
-**What is not stable.** The disc is. The v86 disk image is not: it comes from a QEMU install, so its raw-image SHA-256 and its count of all-zero parts change between builds (the `rc.1` and `rc.2` parts tarballs differ inside `manifest.json`). Compare its files (`rl compare`), not its hash.
+**What is stable against its inputs.** The disc is, from the recipe's inputs alone. The v86 disk image is reproducible against a golden disk (RL-91): the same golden disk and inputs give the same raw-image SHA-256 once `rl parts` has put it into its normal form (`docs/pipeline.md`, "The normal form"), except for the volume GUIDs, the hive logs and the event logs, which it leaves alone on purpose. A new install of the golden disk gives a different image. The `rc.1` and `rc.2` parts tarballs differ inside `manifest.json` because they predate this. For the disk, `rl compare` (file for file) is still the check that holds across a reinstall.
 
 ## The two discs
 

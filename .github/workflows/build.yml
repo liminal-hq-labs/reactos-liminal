@@ -316,7 +316,7 @@ jobs:
           timings=()
           while IFS= read -r line; do timings+=(--timing "$line"); done < "$RUNNER_TEMP/timings"
           # The image's own settings record says the settings step ran and passed; the golden disk's SHA-256 is the input the disk image's
-          # bytes are reproducible against (RL-90).
+          # bytes are reproducible against (RL-91).
           ./rl manifest "$RECIPE" "$DIST" "${timings[@]}" --settings-result "$RL_WORK/images/afterglow.img.settings.json" --golden-disk "$GOLDEN_PATH"
           ./rl hash "$DIST" --base "$DIST" --out "$DIST/SHA256SUMS"
           ./rl hash --check "$DIST/SHA256SUMS"
