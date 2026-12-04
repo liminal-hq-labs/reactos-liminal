@@ -2,11 +2,13 @@
 #
 # `rl release-verify TAG` downloads the release with `gh` into a new, empty folder, hashes every asset, compares each to `SHA256SUMS`,
 # checks that a `-rc.N` tag is a pre-release (and a plain tag is not), and prints the ISO's SHA-256 beside the local ISO's when there
-# is one. The two ISOs may differ legitimately, so that is reported, never failed. Nothing is published or changed.
+# is one, and the golden disk the v86 image was built from. The two ISOs may differ legitimately, so that is reported, never
+# failed. Nothing is published or changed.
 #
 # (c) Copyright 2026 Liminal HQ, Scott Morris
 # SPDX-License-Identifier: Apache-2.0 OR MIT
 import hashlib
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -83,6 +85,11 @@ def verify(tag: str, folder: Path, gh: list[str], local_iso: Path | None) -> tup
 				lines.append(f"info  local ISO     {local_iso}  {sha256_of(local_iso)}  (may differ legitimately)")
 			else:
 				lines.append("info  no local ISO to compare")
+	manifest = folder / "build-manifest.json"
+	if manifest.is_file():
+		golden = json.loads(manifest.read_text(encoding="utf-8")).get("pinned", {}).get("golden_disk_sha256")
+		if golden:
+			lines.append(f"info  golden disk {golden}  (the disk image's raw SHA-256 is reproducible against this golden disk)")
 	return lines, ok
 
 

@@ -100,3 +100,11 @@ def test_the_command_exits_one_on_a_failure_and_two_on_a_bad_tag(release, tmp_pa
 	publish({"a.txt": b"one"}, prerelease=True)
 	assert main(["release-verify", "v0.1.0", "--dir", str(tmp_path / "dl"), "--gh", gh[0]]) == 1
 	assert main(["release-verify", "latest", "--dir", str(tmp_path / "dl2"), "--gh", gh[0]]) == 2
+
+
+def test_the_golden_disk_of_the_build_manifest_is_reported(release, tmp_path):
+	publish, gh = release
+	manifest = b'{"pinned": {"golden_disk_sha256": "' + b"ab" * 32 + b'"}}'
+	publish({"build-manifest.json": manifest}, prerelease=True)
+	lines, ok = verify("v0.1.0-rc.1", tmp_path / "dl", gh, None)
+	assert ok and any("golden disk " + "ab" * 32 in line for line in lines)

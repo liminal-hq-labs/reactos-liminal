@@ -13,12 +13,13 @@ from . import sounds as sounds_module
 from .afterglow import fetch_afterglow, prepare_afterglow
 from .audit import audit_for_recipe, audit_image
 from .compare import add_compare_parser
-from .fetch import FetchError, fetch_iso
+from .fetch import FetchError, fetch_iso, sha256_file
 from .hashing import SumsError, check_sums, sums_text
 from .image import ImageError, build_image, plan_image, trim_image
 from .install import InstallError, golden_path, plan_install, run_install
 from .iso import IsoError, build_iso, check_published_disc, load_image_manifest, stock_menus_from_golden
 from .isobuild import IsoBuildError
+from .isotree import source_epoch
 from .licences import LicenceError, licences_page
 from .lock import REQUIRABLE, LockError, cache_keys, failures, verify, write_lock
 from .manifest import ManifestError, build_manifest, job_summary, parse_pairs, write_manifest
@@ -278,11 +279,27 @@ def _cmd_parts(args: argparse.Namespace) -> int:
 	zero = recipe.section("outputs", "disk", "zero_free") if args.zero_free is None else args.zero_free
 	if args.zero_in_place:
 		zero = True
+	normalise = recipe.section("outputs", "disk", "normalise") if args.normalise is None else args.normalise
+	if args.zero_in_place or not zero:
+		normalise = False  # the normal form is applied to the zeroed copy; the default is quietly off where there is none
 	chunk = parse_size(args.chunk_size, "--chunk-size") if args.chunk_size else recipe.chunk_size
 	level = args.level or recipe.section("outputs", "parts", "zstd_level")
 	out = Path(args.out) if args.out else work / "dist" / "parts"
 	started = time.monotonic()
-	parts = make_parts(image, out, chunk, level, work=work, zero_free=zero, zero_in_place=args.zero_in_place, overwrite=args.overwrite)
+	parts = make_parts(
+		image,
+		out,
+		chunk,
+		level,
+		work=work,
+		zero_free=zero,
+		zero_in_place=args.zero_in_place,
+		overwrite=args.overwrite,
+		normalise=normalise,
+		epoch=source_epoch(recipe),
+	)
+	if parts.normal_form:
+		print(f"normal form: {parts.normal_form.describe()}", file=sys.stderr)
 	if parts.zero_free:
 		print(
 			f"zero-free: {parts.zero_free.zeroed_clusters} of {parts.zero_free.free_clusters} free clusters held data and were zeroed "
@@ -346,6 +363,7 @@ def _cmd_manifest(args: argparse.Namespace) -> int:
 		peak_disk_mb=args.peak_disk_mb or 0,
 		built=args.built,
 		settings_result=json.loads(Path(args.settings_result).read_text()) if args.settings_result else None,
+		golden_disk_sha256=sha256_file(Path(args.golden_disk)) if args.golden_disk else None,
 	)
 	write_manifest(document, out)
 	print(out)
@@ -574,6 +592,12 @@ def build_parser() -> argparse.ArgumentParser:
 		default=None,
 		help="zero free clusters and punch holes, on a copy of the image (default: the recipe's)",
 	)
+	sub.add_argument(
+		"--normalise",
+		action=argparse.BooleanOptionalAction,
+		default=None,
+		help="on the zeroed copy, set the times the build's clock wrote to the recipe's epoch so two builds agree (default: the recipe's)",
+	)
 	sub.add_argument("--zero-in-place", action="store_true", help="DESTRUCTIVE: zero the free clusters of the image itself, not a copy")
 	sub.add_argument(
 		"--overwrite", action="store_true", help="replace an existing --out that is not a folder of rl parts (never a protected path)"
@@ -594,6 +618,7 @@ def build_parser() -> argparse.ArgumentParser:
 	sub.add_argument(
 		"--settings-result", metavar="FILE", help="the IMAGE.settings.json `rl image` wrote; without it the manifest claims no settings"
 	)
+	sub.add_argument("--golden-disk", metavar="FILE", help="the golden disk the image was built from; its SHA-256 is recorded as an input")
 	sub.set_defaults(func=_cmd_manifest)
 
 	sub = commands.add_parser("summary", help="print a build manifest as a Markdown job summary")

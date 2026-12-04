@@ -93,6 +93,7 @@ class Hive:
 class Key:
 	def __init__(self, hive: Hive, offset: int):
 		self.hive = hive
+		self.offset = offset
 		cell = hive._cell(offset)
 		if cell[:2] != b"nk":
 			raise HiveError(f"cell {offset:#x} is not a key")
@@ -161,6 +162,33 @@ class Key:
 		else:
 			data = self.hive._cell(data_offset)[:length]
 		return RegistryValue(name, kind, data)
+
+	def value_data_location(self, name: str) -> tuple[int, int] | None:
+		"""Where a value's data sits in the hive's bytes, as (position, length), for a writer that changes it in place. None when there
+		is no such value or its data is a big-data block list."""
+		wanted = name.lower()
+		if not self._value_count or self._value_list == 0xFFFFFFFF:
+			return None
+		value_list = self.hive._cell(self._value_list)
+		for index in range(self._value_count):
+			(offset,) = struct.unpack_from("<I", value_list, 4 * index)
+			cell = self.hive._cell(offset)
+			if cell[:2] != b"vk":
+				raise HiveError(f"cell {offset:#x} is not a value")
+			(name_length,) = struct.unpack_from("<H", cell, 2)
+			(length_field,) = struct.unpack_from("<I", cell, 4)
+			(data_offset,) = struct.unpack_from("<I", cell, 8)
+			(flags,) = struct.unpack_from("<H", cell, 16)
+			raw_name = cell[0x14 : 0x14 + name_length]
+			if raw_name.decode("latin-1" if flags & 1 else "utf-16-le", errors="replace").lower() != wanted:
+				continue
+			length = length_field & ~INLINE_DATA
+			if length_field & INLINE_DATA:
+				return HIVE_BINS_START + offset + 4 + 8, length  # held in the data-offset field of the value cell
+			if length > BIG_DATA_BLOCK:
+				return None
+			return HIVE_BINS_START + data_offset + 4, length
+		return None
 
 	def _big_data(self, offset: int, length: int) -> bytes:
 		"""A value too large for one cell: a `db` cell names a list of blocks that hold it in order."""

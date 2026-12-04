@@ -317,7 +317,7 @@ def _install_locked(
 	shots = vm.directory / "shots"
 	finished = False
 	try:
-		fat = FatImage(disk)
+		fat = FatImage(disk, epoch=source_epoch(recipe))
 		for name, order, _what in STAGES:
 			spec = VmSpec(disk=disk, cdrom=derived, boot_order=order, memory_mb=install["memory_mb"], accel=accel)
 			_run_stage(vm, spec, name, shots / name, timeout)
